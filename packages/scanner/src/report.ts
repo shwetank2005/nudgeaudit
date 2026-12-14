@@ -163,10 +163,53 @@ function foot(n: number, total: number) {
   return `<div class="foot"><span>NudgeAudit</span><span>Self-audit aid, not legal advice or a certification.</span><span>${n} / ${total}</span></div>`;
 }
 
+/**
+ * What gets a page in the report. Findings seen on both desktop and mobile on the
+ * same page are merged, and a check that failed without a specific finding (e.g.
+ * "no grievance officer found") gets its own item, so every "fix" or "review"
+ * check in the summary has at least one finding page.
+ */
+interface ReportItem {
+  check: CheckResult["check"];
+  severity: "fix" | "review";
+  title: string;
+  evidence: string;
+  seenOn: string;
+  url?: string;
+  screenshot?: string;
+  confidence: number;
+}
+
+export function reportItems(r: ScanResult): ReportItem[] {
+  const items: ReportItem[] = [];
+  const byKey = new Map<string, { item: ReportItem; viewports: Set<string>; page: string }>();
+  for (const f of r.findings) {
+    const key = `${f.check}|${f.page}|${f.title}`;
+    const hit = byKey.get(key);
+    if (hit) {
+      hit.viewports.add(f.viewport);
+      continue;
+    }
+    const item: ReportItem = { check: f.check, severity: f.severity, title: f.title, evidence: f.evidence, seenOn: "", url: f.url, screenshot: f.screenshot, confidence: f.confidence };
+    byKey.set(key, { item, viewports: new Set([f.viewport]), page: PAGE_LABEL[f.page] });
+    items.push(item);
+  }
+  for (const { item, viewports, page } of byKey.values()) item.seenOn = `${page}, ${[...viewports].sort().join(" and ")}`;
+  for (const c of r.checks) {
+    if ((c.status === "fix" || c.status === "review") && c.findingIds.length === 0) {
+      items.push({ check: c.check, severity: c.status, title: c.note ?? `${c.name}: needs attention`, evidence: c.note ?? "", seenOn: "All pages visited (listed on the last page)", confidence: 1 });
+    }
+  }
+  const order = { fix: 0, review: 1 } as const;
+  const pos = new Map(r.checks.map((c, i) => [c.check, i]));
+  return items.sort((a, b) => order[a.severity] - order[b.severity] || pos.get(a.check)! - pos.get(b.check)! || b.confidence - a.confidence);
+}
+
 /** Findings are individual things we saw; checks are the 17 rows. Keep the two counts apart in all wording. */
 function findingCounts(r: ScanResult) {
-  const fix = r.findings.filter((f) => f.severity === "fix").length;
-  return { fix, review: r.findings.length - fix, total: r.findings.length };
+  const items = reportItems(r);
+  const fix = items.filter((f) => f.severity === "fix").length;
+  return { fix, review: items.length - fix, total: items.length };
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -194,6 +237,15 @@ function legalText(check: CheckResult["check"]): string {
     .replace(/\.$/, "");
 }
 
+/** What a store should keep to show a "review" item is accurate. */
+const PROOF: Partial<Record<CheckResult["check"], string>> = {
+  false_urgency: "for example, live stock data or the real sale end date",
+  prior_price: "a price history showing the lowest price in the 30 days before the discount",
+  country_of_origin: "the product's country of origin, which then needs to be shown on the page",
+  entity_details: "your legal name, address and customer-care contact, which then need to be shown on the site",
+  nagging: "for example, how often the prompt can appear",
+};
+
 const METHOD_TAG = { reviewer_test: "Tested by reviewer", store_declaration: "Declared by store", scan: "" } as const;
 
 function pill(c: CheckResult) {
@@ -201,10 +253,13 @@ function pill(c: CheckResult) {
   return `<span class="pill ${STATUS_CLS[c.status]}">${STATUS_LABEL[c.status]}</span>`;
 }
 
-function checkRow(c: CheckResult, i: number | null, findings: Map<string, Finding>) {
-  const f = c.findingIds.map((id) => findings.get(id)).find(Boolean);
-  const more = c.findingIds.length - 1;
-  let what = f ? f.title : (c.note ?? CHECK_BY_ID[c.check].description);
+function checkRow(c: CheckResult, i: number | null, items: ReportItem[]) {
+  const mine = items.filter((x) => x.check === c.check);
+  const f = mine[0];
+  const more = mine.length - 1;
+  let what = f
+    ? f.title
+    : (c.note ?? (c.status === "pass" ? "None seen on the pages we tested." : (CHECK_BY_ID[c.check].publicScanLimit ?? CHECK_BY_ID[c.check].description)));
   if (what.length > 120) what = `${what.slice(0, 117).replace(/\s+\S*$/, "")}…`;
   if (f && more > 0) what += ` (+${more} more)`;
   const tag = c.method && c.method !== "scan" ? `<br><span class="muted" style="font-size:7.5pt">${METHOD_TAG[c.method]}</span>` : "";
@@ -225,10 +280,7 @@ async function imgData(outDir: string, rel?: string): Promise<string | null> {
 export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportOptions = {}): Promise<string> {
   const id = reportId(r);
   const scope = scopeText(r);
-  const byId = new Map(r.findings.map((f) => [f.id, f]));
-  const order = { fix: 0, review: 1 } as const;
-  const pos = new Map(r.checks.map((c, i) => [c.check, i]));
-  const findings = [...r.findings].sort((a, b) => order[a.severity] - order[b.severity] || pos.get(a.check)! - pos.get(b.check)! || b.confidence - a.confidence);
+  const findings = reportItems(r);
   const total = 3 + findings.length + r.checks.filter((c) => c.method === "reviewer_test").length;
   const patterns = r.checks.filter((c) => CHECK_BY_ID[c.check].kind === "pattern");
   const duties = r.checks.filter((c) => CHECK_BY_ID[c.check].kind === "duty");
@@ -272,10 +324,10 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
   <p class="muted" style="margin:0 0 5mm;font-size:9pt">${esc(findingSummary(r))}</p>
   <h2>The 13 dark patterns</h2>
   <table><thead><tr><th>#</th><th>Pattern</th><th>What we found</th><th>Status</th></tr></thead>
-  <tbody>${patterns.map((c, i) => checkRow(c, i + 1, byId)).join("")}</tbody></table>
+  <tbody>${patterns.map((c, i) => checkRow(c, i + 1, findings)).join("")}</tbody></table>
   <h2 class="section-gap">Other duties from 1 Jan 2027</h2>
   <table><thead><tr><th>Check</th><th>What we found</th><th>Status</th></tr></thead>
-  <tbody>${duties.map((c) => checkRow(c, null, byId)).join("")}</tbody></table>
+  <tbody>${duties.map((c) => checkRow(c, null, findings)).join("")}</tbody></table>
   ${foot(2, total)}
 </section>`;
 
@@ -290,15 +342,15 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
   <div class="eyebrow">Finding ${i + 1} of ${findings.length} · ${sev}</div>
   <div class="finding-head"><h2>${esc(f.title)}</h2><span class="pill ${f.severity}">${esc(info.name)}</span></div>
   <div class="shot">
-    <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp; ${esc(f.url.replace(/^https?:\/\//, "").slice(0, 90))} · ${f.viewport} · scanned ${istDate(r.finishedAt)}</div>
-    ${img ? `<img src="${img}" alt="Screenshot for finding ${i + 1}">` : `<div class="none">No screenshot was captured for this finding. The evidence text below was read from the page.</div>`}
+    <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp; ${esc((f.url ?? r.finalUrl).replace(/^https?:\/\//, "").slice(0, 90))} · scanned ${istDate(r.finishedAt)}</div>
+    ${img ? `<img src="${img}" alt="Screenshot for finding ${i + 1}">` : `<div class="none">${f.url ? "No screenshot was captured for this finding. The evidence text below was read from the page." : "This is about something missing from the site, so there is nothing to screenshot. The pages we searched are listed on the last page."}</div>`}
   </div>
   <dl class="kv">
-    <div><dt>What we saw</dt><dd>“${esc(f.evidence.length > 300 ? `${f.evidence.slice(0, 297)}…` : f.evidence)}”</dd><dt>Seen on</dt><dd>${PAGE_LABEL[f.page]}, ${f.viewport}</dd></div>
+    <div><dt>What we saw</dt><dd>${f.url ? `“${esc(f.evidence.length > 300 ? `${f.evidence.slice(0, 297)}…` : f.evidence)}”` : esc(f.evidence)}</dd><dt>Seen on</dt><dd>${esc(f.seenOn)}</dd></div>
     <div><dt>What this pattern is</dt><dd>${esc(info.description)}</dd><dt>Reference</dt><dd>${id}-${String(i + 1).padStart(2, "0")}</dd></div>
   </dl>
   <div class="rule"><b>Rule.</b> ${esc(legalText(f.check))}.</div>
-  <div class="fixbox"><h3>${f.severity === "fix" ? "How to fix it" : "What to do"}</h3><p>${f.severity === "fix" ? esc(info.fix) : `Check whether this is accurate. If it is, keep a note of why (for example, live stock data) for your records. If it is not: ${esc(info.fix.charAt(0).toLowerCase() + info.fix.slice(1))}`} Then ask for a re-scan; a passed re-scan closes this finding.</p></div>
+  <div class="fixbox"><h3>${f.severity === "fix" || !f.url ? "How to fix it" : "What to do"}</h3><p>${f.severity === "fix" || !f.url ? esc(info.fix) : `Check whether this is accurate. If it is, keep a record that proves it (${esc(PROOF[f.check] ?? "for example, screenshots or data behind the claim")}). If it is not: ${esc(info.fix.charAt(0).toLowerCase() + info.fix.slice(1))}`} Then ask for a re-scan; a passed re-scan closes this finding.</p></div>
   ${foot(3 + i, total)}
 </section>`;
     }),
@@ -360,7 +412,7 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
 export function renderCertificateHtml(r: ScanResult, o: ReportOptions = {}): string {
   const id = reportId(r);
   const scope = scopeText(r);
-  const open = r.counts.fix;
+  const open = findingCounts(r).fix;
   const uncovered = r.counts.not_checked;
   const draft = open > 0 || uncovered > 0;
   const reviewer = r.reviewedBy ?? o.reviewedBy;

@@ -109,7 +109,9 @@ export function findingsFromSignals(
     out.push({
       check: "false_urgency",
       severity: "review",
-      title: `Low-stock message on the ${where}; confirm it reflects real inventory`,
+      title: /voucher|coupon|gift card/i.test(s.text)
+        ? `Scarcity label on gift-voucher or coupon offers on the ${where}; confirm it is real`
+        : `Low-stock message on the ${where}; confirm it reflects real inventory`,
       evidence: cap(s.text),
       confidence: 0.5,
       mark: s.mark,
