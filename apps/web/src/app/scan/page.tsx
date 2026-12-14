@@ -9,8 +9,8 @@ export const metadata: Metadata = {
 
 export default function ScanPage() {
   return (
-    <div className="bg-muted">
-      <div className="mx-auto min-h-[70vh] max-w-5xl px-5 py-14">
+    <div className="relative bg-muted/60">
+      <div className="mx-auto min-h-[70vh] relative max-w-5xl px-5 pb-20 pt-32">
         <Suspense fallback={<p className="text-muted-foreground">Loading…</p>}>
           <ScanView />
         </Suspense>

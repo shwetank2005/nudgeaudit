@@ -2,35 +2,60 @@ import Link from "next/link";
 import { Logo } from "@/components/logo";
 import { site } from "@/lib/site";
 
+const COLS = [
+  {
+    title: "Product",
+    links: [
+      { href: "/#scan", label: "Free scan" },
+      { href: "/#patterns", label: "Coverage" },
+      { href: "/sample-report.pdf", label: "Sample report", external: true },
+      { href: "/#pricing", label: "Pricing" },
+    ],
+  },
+  {
+    title: "Company",
+    links: [
+      { href: "/#partners", label: "Partner programme" },
+      { href: "/privacy", label: "Privacy" },
+      { href: "/bot", label: "About our scanner bot" },
+    ],
+  },
+];
+
 export function SiteFooter() {
   return (
-    <footer className="bg-ink text-white/70">
-      <div className="mx-auto grid max-w-6xl gap-10 px-5 py-14 md:grid-cols-[1.5fr_1fr_1fr]">
+    <footer className="bg-white">
+      <div className="mx-auto grid max-w-6xl gap-12 px-5 py-16 md:grid-cols-[1.6fr_1fr_1fr]">
         <div className="space-y-4">
-          <Logo dark />
-          <p className="max-w-sm text-sm leading-relaxed">
+          <Logo />
+          <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">
             Evidence for your yearly dark-pattern self-audit under the Consumer Protection (E-Commerce) Rules, as amended in 2026.
           </p>
+          <a className="inline-block text-sm font-medium text-ink hover:text-accent" href={`mailto:${site.contactEmail}`}>
+            {site.contactEmail}
+          </a>
         </div>
-        <div className="space-y-2 text-sm">
-          <p className="font-semibold text-white">Product</p>
-          <Link className="block hover:text-white" href="/#scan">Free scan</Link>
-          <a className="block hover:text-white" href="/sample-report.pdf">Sample report (PDF)</a>
-          <Link className="block hover:text-white" href="/#pricing">Pricing</Link>
-          <Link className="block hover:text-white" href="/#partners">Partner programme</Link>
-        </div>
-        <div className="space-y-2 text-sm">
-          <p className="font-semibold text-white">Company</p>
-          <a className="block hover:text-white" href={`mailto:${site.contactEmail}`}>{site.contactEmail}</a>
-          <Link className="block hover:text-white" href="/privacy">Privacy</Link>
-          <Link className="block hover:text-white" href="/bot">About our scanner bot</Link>
-        </div>
+        {COLS.map((c) => (
+          <div key={c.title} className="space-y-3 text-sm">
+            <p className="font-mono text-xs uppercase tracking-[0.14em] text-muted-foreground">{c.title}</p>
+            {c.links.map((l) =>
+              l.external ? (
+                <a key={l.href} className="block text-ink-2 transition-colors hover:text-ink" href={l.href}>{l.label}</a>
+              ) : (
+                <Link key={l.href} className="block text-ink-2 transition-colors hover:text-ink" href={l.href}>{l.label}</Link>
+              ),
+            )}
+          </div>
+        ))}
       </div>
-      <div className="border-t border-white/10">
-        <p className="mx-auto max-w-6xl px-5 py-6 text-xs leading-relaxed text-white/50">
-          NudgeAudit is a self-audit aid. It is not legal advice, not a government certification and not affiliated with the Central Consumer
-          Protection Authority. You remain responsible for your self-audit and certificate.
-        </p>
+      <div className="border-t border-border">
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-6 text-xs leading-relaxed text-muted-foreground md:flex-row md:justify-between">
+          <p className="max-w-3xl">
+            NudgeAudit is a self-audit aid. It is not legal advice, not a government certification and not affiliated with the Central Consumer
+            Protection Authority. You remain responsible for your self-audit and certificate.
+          </p>
+          <p className="shrink-0">© 2026 NudgeAudit</p>
+        </div>
       </div>
     </footer>
   );

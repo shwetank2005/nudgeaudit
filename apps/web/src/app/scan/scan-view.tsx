@@ -75,7 +75,7 @@ export function ScanView() {
   if (!urlParam && !idParam) {
     return (
       <div className="mx-auto max-w-xl text-center">
-        <h1 className="text-3xl font-bold tracking-tight">Scan your store</h1>
+        <h1 className="text-3xl font-semibold tracking-[-0.025em]">Scan your store</h1>
         <p className="mt-3 text-ink-2">Enter your store&apos;s address. It takes about two minutes.</p>
         <ScanForm className="mt-8" />
       </div>
@@ -93,7 +93,7 @@ function Progress({ scan, elapsed, fallbackHost }: { scan: ApiScan | null; elaps
   return (
     <Card className="mx-auto max-w-xl p-8">
       <p className="text-sm text-muted-foreground">Scanning</p>
-      <h1 className="mt-1 text-2xl font-bold tracking-tight">{scan?.host ?? fallbackHost}</h1>
+      <h1 className="mt-1 text-2xl font-semibold tracking-[-0.025em]">{scan?.host ?? fallbackHost}</h1>
       {scan?.status === "queued" && (scan.position ?? 0) > 1 && <p className="mt-2 text-sm text-ink-2">You&apos;re number {scan.position} in the queue.</p>}
       <ol className="mt-8 space-y-4" aria-live="polite">
         {STEPS.map((s, i) => (
@@ -146,15 +146,18 @@ function Result({ scan, onUnlocked }: { scan: ApiScan; onUnlocked: (s: ApiScan) 
   const hidden = r.totalFindings - r.findings.length;
   return (
     <div className="space-y-8">
-      <section className="overflow-hidden rounded-2xl bg-ink p-8 text-white md:p-10">
-        <p className="text-xs font-bold uppercase tracking-[0.12em] text-accent-bright">Free dark-pattern scan</p>
-        <h1 className="mt-2 text-3xl font-bold tracking-tight">{r.host}</h1>
+      <section className="relative overflow-hidden rounded-3xl bg-ink-950 p-8 text-white md:p-10">
+        <div className="bg-grid mask-radial pointer-events-none absolute inset-0" />
+        <div className="pointer-events-none absolute -right-32 -top-32 h-[360px] w-[360px] rounded-full bg-[radial-gradient(closest-side,rgb(46_196_166/0.2),transparent)] blur-2xl" />
+        <div className="relative">
+        <p className="font-mono text-xs uppercase tracking-[0.14em] text-accent-bright">Free dark-pattern scan</p>
+        <h1 className="mt-2 text-3xl font-semibold tracking-[-0.025em]">{r.host}</h1>
         <p className="mt-1 text-sm text-white/55">
           Scanned {new Date(r.finishedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })} · home and product page, desktop
         </p>
         <div className="mt-8 flex flex-wrap items-end gap-10">
           <div>
-            <p className="text-7xl font-extrabold leading-none tracking-tight">{r.score}</p>
+            <p className="text-7xl font-semibold leading-none tracking-[-0.04em] tabular-nums">{r.score}</p>
             <p className="mt-1 text-sm text-white/55">out of 100</p>
             <span className={cn("mt-3 inline-block rounded-full px-3 py-1 text-xs font-bold", band.cls)}>{band.label}</span>
           </div>
@@ -164,10 +167,11 @@ function Result({ scan, onUnlocked }: { scan: ApiScan; onUnlocked: (s: ApiScan) 
             <Stat n={r.counts.pass} label="Passed" border="border-accent-bright" />
           </div>
         </div>
+        </div>
       </section>
 
       <section>
-        <h2 className="text-xl font-bold tracking-tight">{r.findings.length ? (scan.unlocked ? "All findings" : "Top findings") : "No findings on the pages we checked"}</h2>
+        <h2 className="text-xl font-semibold tracking-[-0.025em]">{r.findings.length ? (scan.unlocked ? "All findings" : "Top findings") : "No findings on the pages we checked"}</h2>
         <div className="mt-4 grid gap-5">
           {r.findings.map((f, i) => (
             <FindingCard key={f.id} f={f} n={i + 1} />
@@ -177,7 +181,7 @@ function Result({ scan, onUnlocked }: { scan: ApiScan; onUnlocked: (s: ApiScan) 
       </section>
 
       <section>
-        <h2 className="text-xl font-bold tracking-tight">All checks</h2>
+        <h2 className="text-xl font-semibold tracking-[-0.025em]">All checks</h2>
         <Card className="mt-4 divide-y divide-border">
           {r.checks.map((c) => (
             <div key={c.check} className="flex items-start justify-between gap-4 px-5 py-4">
@@ -194,8 +198,8 @@ function Result({ scan, onUnlocked }: { scan: ApiScan; onUnlocked: (s: ApiScan) 
         </Card>
       </section>
 
-      <section className="rounded-2xl border border-border bg-white p-8">
-        <h2 className="text-xl font-bold tracking-tight">This free scan looked at two pages</h2>
+      <section className="rounded-3xl border border-border bg-white p-8">
+        <h2 className="text-xl font-semibold tracking-[-0.025em]">This free scan looked at two pages</h2>
         <p className="mt-2 max-w-2xl text-ink-2">
           The paid self-audit walks your collection, product and cart pages on desktop and mobile, up to the payment step, and gives you an
           evidence PDF, a certificate page and a re-scan after your fixes. Every finding is checked by a person before it reaches you.
