@@ -19,7 +19,7 @@ export const CATALOGUE: CheckInfo[] = [
     id: "false_urgency",
     name: "False urgency",
     kind: "pattern",
-    description: "Countdown timers, \"X people viewing\" or \"selling fast\" claims that push a buyer to act now.",
+    description: "Countdown timers, \"X people viewing\", \"only N left\" or \"selling fast\" claims that push a buyer to act now when they are not true.",
     fix: "Remove timers that reset or are not tied to a real sale end time, and remove viewer or sales counters you cannot back with live data.",
     legal: `Guidelines, Annexure 1 item 1 (illustrations: fake "only N left"/"N viewing"; invented limited-time sale)`,
   },

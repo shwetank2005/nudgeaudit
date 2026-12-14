@@ -235,7 +235,7 @@ export function reportItems(r: ScanResult): ReportItem[] {
 /** Advice that depends on what was seen, not just the check. */
 function adviceFor(f: ReportItem): string {
   const info = CHECK_BY_ID[f.check];
-  if (f.check === "false_urgency" && /^(Low-stock|Scarcity)/.test(f.title)) return "Show low-stock labels only when they come from live stock counts, and remove scarcity labels you cannot back with data.";
+  if (f.check === "false_urgency" && (/^(Low-stock|Scarcity)/.test(f.title) || /\b(left|in stock|stock)\b/i.test(f.evidence))) return "Show low-stock labels only when they come from live stock counts, and remove scarcity labels you cannot back with data.";
   if (f.check === "false_urgency" && /viewer or sales counter/.test(f.title)) return "Remove viewer or sales counters unless they show real, live numbers you can back with data.";
   return info.fix;
 }
@@ -333,12 +333,12 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
   <div class="scorecard">
     <div class="score"><div class="num">${r.score}</div><div class="of">out of 100</div><div class="band ${r.band}">${BAND_LABEL[r.band]}</div></div>
     <div>
-      <div class="countlabel">The 17 checks</div>
+      <div class="countlabel">Findings, and the 17 checks</div>
       <div class="counts">
-        <div class="count fix"><b>${r.counts.fix}</b><span>To fix</span></div>
-        <div class="count review"><b>${r.counts.review}</b><span>To review</span></div>
-        <div class="count pass"><b>${r.counts.pass}</b><span>Passed</span></div>
-        <div class="count na"><b>${r.counts.not_checked}</b><span>Not checked</span></div>
+        <div class="count fix"><b>${findingCounts(r).fix}</b><span>Findings to fix</span></div>
+        <div class="count review"><b>${findingCounts(r).review}</b><span>Findings to review</span></div>
+        <div class="count pass"><b>${r.counts.pass}</b><span>Checks passed</span></div>
+        <div class="count na"><b>${r.counts.not_checked}</b><span>Checks not covered</span></div>
       </div>
       <div class="countnote">${esc(findingSummary(r))}</div>
     </div>
