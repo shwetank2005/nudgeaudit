@@ -1,0 +1,18 @@
+{
+  "reviewer": "Reviewer name",
+  "questionnaire": {
+    "signedBy": "Full name, Director",
+    "sellsSubscriptions": false,
+    "offersFreeTrials": false,
+    "hasAutoRenewal": false,
+    "runsAds": true
+  },
+  "checks": {
+    "bait_and_switch": {
+      "status": "pass",
+      "method": "reviewer_test",
+      "note": "Followed 3 Instagram ads (14 Dec). Advertised product and price matched the product page and the cart each time.",
+      "evidence": ["manual/ad-1.png", "manual/ad-1-cart.png"]
+    }
+  }
+}

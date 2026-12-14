@@ -32,6 +32,9 @@ export type Severity = "fix" | "review";
 
 export type CheckStatus = "fix" | "review" | "pass" | "not_checked";
 
+/** scan: automated crawl. reviewer_test: a person tested it (e.g. with a store test login). store_declaration: signed answer in the store questionnaire. */
+export type CheckMethod = "scan" | "reviewer_test" | "store_declaration";
+
 export type PageKind = "home" | "collection" | "product" | "cart";
 
 export type Viewport = "desktop" | "mobile";
@@ -57,6 +60,12 @@ export interface CheckResult {
   check: CheckId;
   name: string;
   status: CheckStatus;
+  /** How the status was reached. Missing = automated scan. */
+  method?: CheckMethod;
+  /** false when the store declared the pattern cannot occur (e.g. no subscriptions sold). Status is then "pass". */
+  applicable?: boolean;
+  /** Manual evidence files, relative to the scan's output directory. */
+  evidence?: string[];
   /** Why it was not checked, or a short note on what was checked. */
   note?: string;
   findingIds: string[];
@@ -87,6 +96,10 @@ export interface ScanResult {
   checks: CheckResult[];
   findings: Finding[];
   pages: PageVisit[];
+  /** Person who reviewed findings and ran the manual checks, if any. */
+  reviewedBy?: string;
+  /** Who signed the store questionnaire, e.g. "Asha Rao, Director". */
+  declaredBy?: string;
   /** Set when the scan as a whole failed (site down, blocked, robots disallows home). */
   error?: string;
 }

@@ -5,6 +5,7 @@ import { Command } from "commander";
 import { chromium } from "playwright";
 import { readStoreList, runBatch, storeDirName, writeReports } from "./batch.js";
 import { CHECK_BY_ID } from "./catalogue.js";
+import { applyManualChecks, type ManualInput } from "./manual.js";
 import { writeAuditFiles } from "./report.js";
 import { scanStore } from "./scan.js";
 import { startServer } from "./server.js";
@@ -66,9 +67,17 @@ program
   .description("rebuild report.pdf, certificate.pdf and badge.svg from an existing scan")
   .option("--business <name>", "legal name of the business")
   .option("--reviewed-by <name>", "person who reviewed the findings")
-  .action(async (dir: string, o: { business?: string; reviewedBy?: string }) => {
+  .option("--manual <file>", "store questionnaire and reviewer tests (JSON, see docs/paid-audit-manual-checks.md)")
+  .action(async (dir: string, o: { business?: string; reviewedBy?: string; manual?: string }) => {
     const out = resolve(dir);
-    const r = JSON.parse(await readFile(join(out, "result.json"), "utf8")) as ScanResult;
+    let r = JSON.parse(await readFile(join(out, "result.json"), "utf8")) as ScanResult;
+    if (o.manual) {
+      const input = JSON.parse(await readFile(resolve(o.manual), "utf8")) as ManualInput;
+      const m = await applyManualChecks(r, input, out);
+      r = m.result;
+      for (const x of m.rejected) console.log(`Ignored: ${x}`);
+      console.log(`After manual checks: score ${r.score}/100, fix ${r.counts.fix}, review ${r.counts.review}, pass ${r.counts.pass}, not checked ${r.counts.not_checked}`);
+    }
     const browser = await chromium.launch();
     try {
       const f = await writeAuditFiles(r, out, browser, { businessName: o.business, reviewedBy: o.reviewedBy, siteUrl: process.env.SITE_URL });

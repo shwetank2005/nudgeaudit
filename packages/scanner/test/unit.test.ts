@@ -126,7 +126,8 @@ describe("report", async () => {
   };
   it("marks the statement as draft while a fix finding is open", () => {
     expect(renderCertificateHtml(base)).toContain("DRAFT");
-    expect(renderCertificateHtml({ ...base, counts: { ...base.counts, fix: 0 } })).not.toContain("DRAFT");
+    expect(renderCertificateHtml({ ...base, counts: { ...base.counts, fix: 0 } })).toContain("not yet covered");
+    expect(renderCertificateHtml({ ...base, counts: { ...base.counts, fix: 0, not_checked: 0 } })).not.toContain("DRAFT");
     expect(renderBadgeSvg(base)).toContain("In progress");
   });
   it("says when findings were not reviewed by a person", async () => {
@@ -134,5 +135,42 @@ describe("report", async () => {
   });
   it("refuses to write files for a failed scan", async () => {
     await expect(writeAuditFiles({ ...base, error: "timeout" }, "/tmp", null as never)).rejects.toThrow(/refusing/);
+  });
+});
+
+describe("manual checks", async () => {
+  const { applyManualChecks } = await import("../src/manual.js");
+  const { mkdtemp, mkdir, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "na-manual-"));
+  await mkdir(join(dir, "manual"));
+  await writeFile(join(dir, "manual", "ad.png"), "x");
+  const nc = (id: string) => ({ check: id as never, name: id, status: "not_checked" as const, findingIds: [] });
+  const base = {
+    version: 1, inputUrl: "", finalUrl: "", host: "shop.in", platform: "unknown", startedAt: "", finishedAt: "2026-12-14T10:00:00Z",
+    durationMs: 0, mode: "full", score: 100, band: "low_risk", counts: { fix: 0, review: 0, pass: 0, not_checked: 3 },
+    checks: [nc("subscription_trap"), nc("bait_and_switch"), nc("saas_billing")], findings: [], pages: [],
+  } as unknown as ScanResult;
+
+  it("covers all three with a signed questionnaire and an evidenced reviewer test", async () => {
+    const { result, rejected } = await applyManualChecks(base, {
+      reviewer: "R",
+      questionnaire: { signedBy: "A, Director", sellsSubscriptions: false, offersFreeTrials: false, hasAutoRenewal: false },
+      checks: { bait_and_switch: { status: "pass", method: "reviewer_test", note: "Ad price matched cart", evidence: ["manual/ad.png"] } },
+    }, dir);
+    expect(rejected).toEqual([]);
+    expect(result.counts.not_checked).toBe(0);
+    expect(result.checks.find((c) => c.check === "subscription_trap")?.applicable).toBe(false);
+  });
+
+  it("keeps checks uncovered without a signature or evidence", async () => {
+    const { result, rejected } = await applyManualChecks(base, {
+      reviewer: "R",
+      questionnaire: { sellsSubscriptions: false, offersFreeTrials: false, hasAutoRenewal: false },
+      checks: { bait_and_switch: { status: "pass", method: "reviewer_test", note: "", evidence: ["manual/missing.png"] } },
+    }, dir);
+    expect(result.counts.not_checked).toBe(3);
+    expect(rejected.length).toBe(3);
   });
 });

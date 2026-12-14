@@ -3,7 +3,7 @@
  * ("certificate", PDF) and a storefront badge (SVG), using the brand template.
  *
  * Honesty rules baked in here:
- * - The statement is marked DRAFT while any "fix" finding is open.
+ * - The statement is marked DRAFT while any "fix" finding is open or any check is not yet covered.
  * - Automated findings are labelled as not yet reviewed by a person unless `reviewedBy` is given.
  * - Scope lists only the pages that actually loaded; checkout and payment are never tested.
  */
@@ -131,6 +131,9 @@ td.s { width: 24mm; }
 .summary table { font-size: 8.5pt; }
 .summary td { padding: 1.5mm 2.5mm; }
 .summary .section-gap { margin-top: 6mm; }
+.scope table { font-size: 8pt; }
+.scope td { padding: 1.2mm 2.5mm; }
+.scope .section-gap { margin-top: 6mm; }
 .finding-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 6mm; margin-bottom: 4mm; }
 .shot { border: 1px solid var(--line); border-radius: 3mm; overflow: hidden; background: #fff; }
 .shot .bar { background: var(--soft); border-bottom: 1px solid var(--line); padding: 1.5mm 3mm; font-size: 7.5pt; color: var(--muted); display: flex; gap: 1.5mm; align-items: center; white-space: nowrap; overflow: hidden; }
@@ -164,11 +167,19 @@ function headline(r: ScanResult): string {
   return "No dark patterns found on the pages we tested";
 }
 
+const METHOD_TAG = { reviewer_test: "Tested by reviewer", store_declaration: "Declared by store", scan: "" } as const;
+
+function pill(c: CheckResult) {
+  if (c.applicable === false) return `<span class="pill na">Not applicable</span>`;
+  return `<span class="pill ${STATUS_CLS[c.status]}">${STATUS_LABEL[c.status]}</span>`;
+}
+
 function checkRow(c: CheckResult, i: number | null, findings: Map<string, Finding>) {
   const f = c.findingIds.map((id) => findings.get(id)).find(Boolean);
   let what = f ? f.title : (c.note ?? CHECK_BY_ID[c.check].description);
   if (what.length > 120) what = `${what.slice(0, 117).replace(/\s+\S*$/, "")}…`;
-  return `<tr>${i === null ? "" : `<td class="n">${i}</td>`}<td>${esc(c.name)}</td><td>${esc(what)}</td><td class="s"><span class="pill ${STATUS_CLS[c.status]}">${STATUS_LABEL[c.status]}</span></td></tr>`;
+  const tag = c.method && c.method !== "scan" ? `<br><span class="muted" style="font-size:7.5pt">${METHOD_TAG[c.method]}</span>` : "";
+  return `<tr>${i === null ? "" : `<td class="n">${i}</td>`}<td>${esc(c.name)}</td><td>${esc(what)}${tag}</td><td class="s">${pill(c)}</td></tr>`;
 }
 
 async function imgData(outDir: string, rel?: string): Promise<string | null> {
@@ -188,10 +199,13 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
   const byId = new Map(r.findings.map((f) => [f.id, f]));
   const order = { fix: 0, review: 1 } as const;
   const findings = [...r.findings].sort((a, b) => order[a.severity] - order[b.severity] || b.confidence - a.confidence);
-  const total = 3 + findings.length;
+  const total = 3 + findings.length + r.checks.filter((c) => c.method === "reviewer_test").length;
   const patterns = r.checks.filter((c) => CHECK_BY_ID[c.check].kind === "pattern");
   const duties = r.checks.filter((c) => CHECK_BY_ID[c.check].kind === "duty");
-  const reviewed = o.reviewedBy ? `Reviewed by ${esc(o.reviewedBy)}` : "Automated scan. Findings have not yet been reviewed by a person.";
+  const reviewer = r.reviewedBy ?? o.reviewedBy;
+  const reviewed = reviewer ? `Findings reviewed by ${esc(reviewer)}.` : "Automated scan. Findings have not yet been reviewed by a person.";
+  const manual = r.checks.filter((c) => c.method === "reviewer_test" || c.method === "store_declaration");
+  const tested = manual.filter((c) => c.method === "reviewer_test");
 
   const cover = `
 <section class="page cover">
@@ -255,9 +269,31 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
     }),
   );
 
+  const evidencePages = await Promise.all(
+    tested.map(async (c, i) => {
+      const imgs = (await Promise.all((c.evidence ?? []).slice(0, 2).map((e) => imgData(outDir, e)))).filter(Boolean) as string[];
+      return `
+<section class="page">
+  ${head(r, id)}
+  <div class="eyebrow">Reviewer check ${i + 1} of ${tested.length}</div>
+  <div class="finding-head"><h2>${esc(c.name)}</h2>${pill(c)}</div>
+  ${imgs.map((src, k) => `<div class="shot" style="margin-bottom:4mm"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp; Evidence ${k + 1} · captured by ${esc(reviewer ?? "reviewer")}</div><img src="${src}" alt="Evidence ${k + 1}" style="max-height:${imgs.length > 1 ? 70 : 120}mm"></div>`).join("")}
+  <dl class="kv"><div><dt>What the reviewer did and saw</dt><dd>${esc(c.note ?? "")}</dd></div><div><dt>Rule</dt><dd>${esc(CHECK_BY_ID[c.check].legal)}</dd></div></dl>
+  ${c.status !== "pass" ? `<div class="fixbox"><h3>How to fix it</h3><p>${esc(CHECK_BY_ID[c.check].fix)}</p></div>` : ""}
+  ${foot(3 + findings.length + i, total)}
+</section>`;
+    }),
+  );
+
+  const manualTable = manual.length
+    ? `<h3 class="section-gap">Checks done by a person or declared by the store</h3>
+  <table><thead><tr><th>Check</th><th>How</th><th>Result</th></tr></thead><tbody>
+    ${manual.map((c) => `<tr><td>${esc(c.name)}</td><td>${METHOD_TAG[c.method!]}${c.method === "store_declaration" && r.declaredBy ? ` (signed: ${esc(r.declaredBy)})` : ""}. ${esc(c.note ?? "")}</td><td class="s">${pill(c)}</td></tr>`).join("")}
+  </tbody></table>`
+    : "";
   const notChecked = r.checks.filter((c) => c.status === "not_checked");
   const scopePage = `
-<section class="page">
+<section class="page scope">
   ${head(r, id)}
   <div class="eyebrow">Method, scope and limits</div>
   <h2>How this audit was done</h2>
@@ -268,7 +304,8 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
     <li>robots.txt was respected and page loads were spaced out.</li>
     <li>${reviewed}</li>
   </ul>
-  <h3 class="section-gap">Not covered by this scan</h3>
+  ${manualTable}
+  <h3 class="section-gap">Not covered</h3>
   <ul class="limits">
     ${notChecked.map((c) => `<li><b>${esc(c.name)}.</b> ${esc(c.note ?? CHECK_BY_ID[c.check].publicScanLimit ?? "Not tested.")}</li>`).join("")}
     <li>Checkout and payment steps, logged-in areas, mobile apps, marketplace listings, emails and ads.</li>
@@ -282,18 +319,24 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
   ${foot(total, total)}
 </section>`;
 
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>NudgeAudit report ${id} · ${esc(r.host)}</title><style>${CSS}</style></head><body>${cover}${summary}${findingPages.join("")}${scopePage}</body></html>`;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>NudgeAudit report ${id} · ${esc(r.host)}</title><style>${CSS}</style></head><body>${cover}${summary}${findingPages.join("")}${evidencePages.join("")}${scopePage}</body></html>`;
 }
 
 export function renderCertificateHtml(r: ScanResult, o: ReportOptions = {}): string {
   const id = reportId(r);
   const scope = scopeText(r);
   const open = r.counts.fix;
-  const draft = open > 0;
+  const uncovered = r.counts.not_checked;
+  const draft = open > 0 || uncovered > 0;
+  const reviewer = r.reviewedBy ?? o.reviewedBy;
   const site = (o.siteUrl ?? "https://nudgeaudit.in").replace(/\/$/, "");
   const owner = o.businessName ? esc(o.businessName) : "The owner of this store";
+  const reasons = [
+    open ? `${open} open ${open === 1 ? "finding" : "findings"} to fix (needs a passed re-scan)` : "",
+    uncovered ? `${uncovered} ${uncovered === 1 ? "check" : "checks"} not yet covered (needs the store questionnaire and reviewer tests)` : "",
+  ].filter(Boolean);
   const result = draft
-    ? `${open} open ${open === 1 ? "finding" : "findings"} to fix, ${r.counts.review} to review. Statement can be issued after a passed re-scan.`
+    ? `Not yet issuable: ${reasons.join("; ")}.`
     : r.counts.review
       ? `No “fix now” findings. ${r.counts.review} ${r.counts.review === 1 ? "item" : "items"} reviewed by the store.`
       : "No open findings on the pages tested.";
@@ -309,7 +352,7 @@ export function renderCertificateHtml(r: ScanResult, o: ReportOptions = {}): str
 .wm span { transform: rotate(-28deg); font-size: 70pt; font-weight: 800; letter-spacing: .1em; color: rgba(180,83,9,.08); }
 </style></head><body>
 <section class="page">
-  ${draft ? '<div class="draft">DRAFT · FIXES PENDING</div><div class="wm"><span>DRAFT</span></div>' : ""}
+  ${draft ? '<div class="draft">DRAFT · NOT YET ISSUABLE</div><div class="wm"><span>DRAFT</span></div>' : ""}
   ${head(r, id)}
   <div class="eyebrow">Dark-pattern self-audit statement</div>
   <h1 style="font-size:22pt">${esc(r.host)}</h1>
@@ -320,7 +363,7 @@ export function renderCertificateHtml(r: ScanResult, o: ReportOptions = {}): str
     <dl>
       <dt>Audit date</dt><dd>${istDate(r.finishedAt)}</dd>
       <dt>Scope</dt><dd>Website ${esc(r.host)}: ${esc(scope.pages)} pages; ${scope.devices}. Checkout and payment not tested.</dd>
-      <dt>Method</dt><dd>Automated shopper walk-through with screenshot evidence; 13 patterns plus 4 related duties. ${o.reviewedBy ? `Reviewed by ${esc(o.reviewedBy)}.` : "Not yet reviewed by a person."}</dd>
+      <dt>Method</dt><dd>Automated shopper walk-through with screenshot evidence; 13 patterns plus 4 related duties. ${reviewer ? `Reviewed by ${esc(reviewer)}.` : "Not yet reviewed by a person."}${r.declaredBy ? ` Store questionnaire signed by ${esc(r.declaredBy)}.` : ""}</dd>
       <dt>Result</dt><dd>${esc(result)}</dd>
       <dt>Verify</dt><dd>${esc(site.replace(/^https?:\/\//, ""))}/v/${id}</dd>
       <dt>Next audit due</dt><dd>${nextYear(r.finishedAt)}</dd>
@@ -339,7 +382,7 @@ export function renderCertificateHtml(r: ScanResult, o: ReportOptions = {}): str
 
 export function renderBadgeSvg(r: ScanResult): string {
   const date = istDate(r.finishedAt);
-  const done = r.counts.fix === 0;
+  const done = r.counts.fix === 0 && r.counts.not_checked === 0;
   const line2 = done ? `Completed ${date}` : `In progress · scanned ${date}`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 272 72" width="272" height="72" role="img" aria-label="Dark-pattern self-audit ${esc(line2)}. Verify with NudgeAudit.">
   <rect x="0.75" y="0.75" width="270.5" height="70.5" rx="14" fill="#FFFFFF" stroke="#D5DDE3" stroke-width="1.5"/>
