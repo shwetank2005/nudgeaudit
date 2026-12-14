@@ -54,6 +54,12 @@ describe("scanStore on a fixture store with known dark patterns", () => {
     expect(r.band).toBe("high_risk");
   });
 
+  it("does not report a closed drawer or a declinable cookie banner as a pop-up without a close button", () => {
+    const noClose = r.findings.filter((f) => /no visible close button/.test(f.title));
+    expect(noClose.some((f) => /cart drawer|cookies/i.test(f.evidence))).toBe(false);
+    expect(noClose.some((f) => /15% off/.test(f.evidence))).toBe(true); // the real one still counts
+  });
+
   it("catches the evergreen countdown", () => {
     expect(r.findings.some((f) => f.check === "false_urgency" && /restarts for each new visitor/.test(f.title))).toBe(true);
   });

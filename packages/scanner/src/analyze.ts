@@ -367,3 +367,49 @@ export function rankFindings(findings: Finding[]): Finding[] {
     return b.confidence - a.confidence;
   });
 }
+
+// ---- Discovery helpers (pure, so they can be unit-tested) -------------------
+
+/** Text that names a grievance contact. Stores word it many ways. */
+export const GRIEVANCE_TEXT =
+  /grievance\s*(officer|redressal|redress|addressal|cell|contact|handling|mechanism)|for\s+(any\s+)?grievances?\b|nodal\s+officer/i;
+
+/**
+ * Pages most likely to name a grievance officer come first: a grievance page,
+ * then contact, privacy, terms, other policies, about.
+ */
+export function grievanceCandidates(links: string[], max = 6): string[] {
+  const rank = (u: string): number => {
+    const p = new URL(u).pathname.toLowerCase();
+    if (/grievance/.test(p)) return 0;
+    if (/contact/.test(p) && !/bulk|wholesale|b2b/.test(p)) return 1;
+    if (/privacy/.test(p)) return 2;
+    if (/terms|conditions|legal/.test(p)) return 3;
+    if (/polic/.test(p)) return 4;
+    if (/about/.test(p)) return 5;
+    return 99;
+  };
+  return [...new Set(links)]
+    .map((u) => ({ u, r: rank(u) }))
+    .filter((x) => x.r < 99)
+    .sort((a, b) => a.r - b.r)
+    .slice(0, max)
+    .map((x) => x.u);
+}
+
+const NOT_A_PRODUCT = /^\/(index|home|default|about(-?us)?|contact(-?us)?|careers?|terms|privacy|faqs?|blog|news|partners?|services?|sitemap)(\.[a-z]+)?\/?$/i;
+
+/** Rules out pages that the loose ".html" pattern would otherwise take for a product page. */
+export function couldBeProductPath(pathname: string): boolean {
+  if (pathname === "/" || NOT_A_PRODUCT.test(pathname)) return false;
+  return !/\/(collections?|category|categories|blogs?|pages?)\//i.test(pathname);
+}
+
+/**
+ * A landing page on the bare domain that links out to shop.brand.in (or store., buy.)
+ * and has almost nothing of its own: the store is on the subdomain.
+ */
+export function storeSubdomain(sameSiteLinks: string[], siblingLinks: string[]): string | null {
+  if (sameSiteLinks.length > 8) return null;
+  return siblingLinks.find((u) => /^https?:\/\/(shop|store|buy|order|eshop|estore)\./i.test(u)) ?? null;
+}

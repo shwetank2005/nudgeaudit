@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildChecks, classifyPreChecked, dedupeKey, scoreChecks } from "../src/analyze.js";
+import { buildChecks, classifyPreChecked, couldBeProductPath, dedupeKey, GRIEVANCE_TEXT, grievanceCandidates, scoreChecks, storeSubdomain } from "../src/analyze.js";
 import { readStoreList } from "../src/batch.js";
 import { parseCsv, toCsv } from "../src/csv.js";
 import { isCheckoutUrl, isPrivateAddress, normalizeStoreUrl } from "../src/guard.js";
@@ -78,5 +78,37 @@ describe("csv", () => {
   it("reads a store list, dedupes and sorts by priority", () => {
     const list = readStoreList("brand,url,priority\nB co,https://b.in,B\nA co,a.in,A\nA dup,https://www.a.in/,A\n");
     expect(list.map((s) => s.brand)).toEqual(["A co", "B co"]);
+  });
+});
+
+describe("discovery", () => {
+  it("looks for the grievance officer on contact and privacy pages first", () => {
+    const links = [
+      "https://b.in/pages/about-us",
+      "https://b.in/pages/contact-us-for-bulk-orders",
+      "https://b.in/pages/terms-and-conditions",
+      "https://b.in/pages/privacy-policy",
+      "https://b.in/pages/cc-contact-us",
+      "https://b.in/products/x",
+    ];
+    expect(grievanceCandidates(links, 3)).toEqual(["https://b.in/pages/cc-contact-us", "https://b.in/pages/privacy-policy", "https://b.in/pages/terms-and-conditions"]);
+  });
+  it("recognises the ways stores name a grievance contact", () => {
+    expect(GRIEVANCE_TEXT.test("CONTACT & GRIEVANCE OFFICER")).toBe(true);
+    expect(GRIEVANCE_TEXT.test("For any grievance addressal, please contact the person below")).toBe(true);
+    expect(GRIEVANCE_TEXT.test("Grievance Redressal Mechanism")).toBe(true);
+    expect(GRIEVANCE_TEXT.test("We value your feedback")).toBe(false);
+  });
+  it("does not take a home or about page for a product page", () => {
+    expect(couldBeProductPath("/index.html")).toBe(false);
+    expect(couldBeProductPath("/aboutus.html")).toBe(false);
+    expect(couldBeProductPath("/collections/x/y.html")).toBe(false);
+    expect(couldBeProductPath("/rose-oil-50ml.html")).toBe(true);
+  });
+  it("follows a landing page to its shop subdomain", () => {
+    expect(storeSubdomain(["https://b.in/local"], ["https://shop.b.in/"])).toBe("https://shop.b.in/");
+    expect(storeSubdomain(["https://b.in/local"], ["https://blog.b.in/"])).toBeNull();
+    const many = Array.from({ length: 20 }, (_, i) => `https://b.in/p${i}`);
+    expect(storeSubdomain(many, ["https://shop.b.in/"])).toBeNull();
   });
 });

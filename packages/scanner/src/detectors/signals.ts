@@ -33,6 +33,8 @@ export interface Signals {
   grievance: { found: boolean; text: string | null; href: string | null };
   countryOfOrigin: { found: boolean; text: string | null };
   links: string[];
+  /** Origins on a subdomain of this host, e.g. https://shop.brand.in/ linked from brand.in. */
+  siblingLinks: string[];
   bodyTextSample: string;
 }
 

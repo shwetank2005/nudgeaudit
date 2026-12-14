@@ -92,6 +92,7 @@
     grievance: { found: false, text: null, href: null },
     countryOfOrigin: { found: false, text: null },
     links: [],
+    siblingLinks: [],
     bodyTextSample: norm(document.body.innerText).slice(0, 30000),
   };
 
@@ -209,6 +210,17 @@
 
   // ---- Modals and pop-ups ------------------------------------------------
   var RE_CLOSE = /^(×|✕|✖|x|close|close dialog|close popup|close modal|dismiss|no thanks|not now|maybe later|later|skip|cancel)$/i;
+  // A consent banner is dismissed by answering it, so these count as a way out there.
+  var RE_CONSENT = /\b(cookies?|consent|dpdp|gdpr)\b/i;
+  var RE_CONSENT_ANSWER = /^(decline|decline all|reject|reject all|deny|accept|accept all|allow|allow all|agree|i agree|got it|ok|okay|i understand|continue|necessary only|only necessary|essential only)$/i;
+  function hasInteractiveChild(root) {
+    var kids = root.querySelectorAll('button, a[href], [role="button"], input, select, textarea');
+    for (var i = 0; i < kids.length; i++) {
+      var pe = getComputedStyle(kids[i]).pointerEvents;
+      if (pe !== "none" && isVisible(kids[i])) return true;
+    }
+    return false;
+  }
   var candidates = document.querySelectorAll('body *');
   var modalEls = [];
   for (var m = 0; m < candidates.length && m < 15000; m++) {
@@ -218,6 +230,10 @@
     var ms = getComputedStyle(me);
     if (!(ms.position === "fixed" || role === "dialog" || role === "alertdialog" || ariaModal)) continue;
     if (!isVisible(me)) continue;
+    // Closed drawers (cart, menu) often stay in the DOM full-size but inert or
+    // aria-hidden, with pointer-events off. They are not on screen for the buyer.
+    if (me.closest('[inert], [aria-hidden="true"]')) continue;
+    if (ms.pointerEvents === "none" && !hasInteractiveChild(me)) continue;
     var mr = me.getBoundingClientRect();
     var area = (Math.min(mr.right, vw) - Math.max(mr.left, 0)) * (Math.min(mr.bottom, vh) - Math.max(mr.top, 0));
     if (area < vw * vh * 0.2) continue; // headers, chat bubbles, sticky bars
@@ -231,18 +247,28 @@
     var md = modalEls[k];
     var closeEl = null;
     var closeSize = null;
+    var isConsent = RE_CONSENT.test(norm(md.innerText));
+    var consentFallback = null; // an "accept"-type answer, used only if nothing better turns up
     var ctrls = md.querySelectorAll('button, a, [role="button"], [aria-label], [class*="close" i]');
     for (var q = 0; q < ctrls.length; q++) {
       var ctl = ctrls[q];
       var lab = norm(ctl.getAttribute("aria-label") || ctl.getAttribute("title") || ctl.innerText || "");
       var cls = (typeof ctl.className === "string" ? ctl.className : "") + " " + (ctl.id || "");
-      if (RE_CLOSE.test(lab) || /close|dismiss/i.test(cls) || /close|dismiss/i.test(lab)) {
-        if (!isVisible(ctl)) continue;
-        var cr = ctl.getBoundingClientRect();
+      var isClose = RE_CLOSE.test(lab) || /close|dismiss/i.test(cls) || /close|dismiss/i.test(lab);
+      var isAnswer = isConsent && RE_CONSENT_ANSWER.test(lab);
+      if (!isClose && !isAnswer) continue;
+      if (!isVisible(ctl)) continue;
+      // Prefer a real close or a decline, so dismissing a consent banner never opts in.
+      if (isClose || /^(decline|reject|deny|necessary|only|essential)/i.test(lab)) {
         closeEl = ctl;
-        closeSize = { w: Math.round(cr.width), h: Math.round(cr.height) };
         break;
       }
+      if (!consentFallback) consentFallback = ctl;
+    }
+    if (!closeEl) closeEl = consentFallback;
+    if (closeEl) {
+      var cr = closeEl.getBoundingClientRect();
+      closeSize = { w: Math.round(cr.width), h: Math.round(cr.height) };
     }
     var hasPhoneOrEmail = !!md.querySelector('input[type="tel"], input[type="email"], input[name*="phone" i], input[name*="mobile" i], input[name*="email" i]');
     out.modals.push({
@@ -298,6 +324,20 @@
     linkSet.add(href.split("#")[0]);
   }
   out.links = Array.from(linkSet);
+
+  // Links to a sibling subdomain (brand.in -> shop.brand.in). Some brands keep a
+  // landing page on the bare domain and the actual store on a subdomain.
+  var baseHost = location.hostname.replace(/^www\./, "");
+  var sib = new Set();
+  for (var y = 0; y < anchors.length && sib.size < 20; y++) {
+    try {
+      var su = new URL(anchors[y].href);
+      if (su.hostname !== location.hostname && su.hostname.slice(-(baseHost.length + 1)) === "." + baseHost && /^https?:$/.test(su.protocol)) sib.add(su.origin + "/");
+    } catch (e) {
+      /* ignore malformed hrefs */
+    }
+  }
+  out.siblingLinks = Array.from(sib);
 
   return out;
 })

@@ -3,13 +3,17 @@ import { join } from "node:path";
 import { devices, type Browser, type BrowserContext, type Page } from "playwright";
 import {
   buildChecks,
+  couldBeProductPath,
   dedupeKey,
   dripPricing,
   findingsFromSignals,
+  GRIEVANCE_TEXT,
+  grievanceCandidates,
   isMarketingPopup,
   popupSignature,
   rankFindings,
   scoreChecks,
+  storeSubdomain,
   type DraftFinding,
 } from "./analyze.js";
 import { collectSignals, readMarkedText, type ModalSignal, type Signals } from "./detectors/signals.js";
@@ -179,7 +183,7 @@ class StoreScan {
     }
     await this.politeWait();
     try {
-      const res = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 });
+      const res = await this.gotoWithRetry(page, url);
       if (res && res.status() >= 400) throw new Error(`HTTP ${res.status()}`);
       await page.waitForLoadState("load", { timeout: 10_000 }).catch(() => undefined);
       // Pop-ups and timers usually start a few seconds after load.
@@ -189,11 +193,35 @@ class StoreScan {
       this.log(`${viewport} ${kind}: ${page.url()}`);
       return true;
     } catch (e) {
-      const msg = (e instanceof Error ? e.message.split("\n")[0]! : String(e)).replace(/^page\.goto: /, "");
+      const msg = (e instanceof Error ? e.message.split("\n")[0]! : String(e)).replace(/^page\.goto: /, "").trim() || "Navigation failed";
       this.pages.push({ kind, viewport, url, ok: false, error: msg });
       this.log(`${viewport} ${kind}: failed ${msg}`);
       return false;
     }
+  }
+
+  /**
+   * One retry, after a pause, for rate limits (429), server hiccups (5xx) and timeouts.
+   * Shopify rate-limits bursts, and a second try a few seconds later usually works.
+   */
+  private async gotoWithRetry(page: Page, url: string) {
+    const go = () => page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    let res: Awaited<ReturnType<Page["goto"]>> = null;
+    try {
+      res = await go();
+      const st = res?.status() ?? 200;
+      if (st !== 429 && st < 500) return res;
+      const ra = Number(res?.headers()["retry-after"]);
+      const waitMs = Number.isFinite(ra) && ra > 0 ? Math.min(ra * 1000, 20_000) : 8000;
+      this.log(`HTTP ${st} on ${url}, retrying in ${Math.round(waitMs / 1000)}s`);
+      await sleep(waitMs);
+    } catch (e) {
+      if (this.opts.signal?.aborted || !/timeout|ERR_|net::|interrupted/i.test(String(e))) throw e;
+      this.log(`${String(e).split("\n")[0]} on ${url}, retrying once`);
+      await sleep(4000);
+    }
+    this.lastNavAt = Date.now();
+    return go();
   }
 
   /** Scrolls down and back up so lazy sections and footers render. */
@@ -231,8 +259,23 @@ class StoreScan {
         // Follow redirects such as brand.in -> www.brand.in.
         this.origin = new URL(page.url()).origin;
       }
-      const home = await this.processPage(page, "home", viewport, dismissed);
-      if (viewport === "desktop") this.platform = await this.detectPlatform(page, home);
+      let home = await this.processPage(page, "home", viewport, dismissed);
+      if (viewport === "desktop") {
+        const shop = storeSubdomain(home.links, home.siblingLinks);
+        if (shop) {
+          // brand.in is only a landing page; the store lives on shop.brand.in.
+          this.log(`landing page links to ${shop}; scanning the store there`);
+          const prev = this.robots;
+          this.robots = await loadRobots(new URL(shop).origin, `${DESKTOP_UA} ${this.userAgentTag}`);
+          if (this.robots.isAllowed(shop) && (await this.visit(page, "home", viewport, shop, false))) {
+            this.origin = new URL(page.url()).origin;
+            home = await this.processPage(page, "home", viewport, dismissed);
+          } else {
+            this.robots = prev;
+          }
+        }
+        this.platform = await this.detectPlatform(page, home);
+      }
       if (!this.grievanceFound) await this.lookForGrievancePage(page, home);
 
       // Collection (full mode, desktop) or as a stepping stone to find a product.
@@ -454,7 +497,7 @@ class StoreScan {
       /\/[^/?#]+\.html$/i,
     ];
     for (const re of patterns) {
-      const hit = links.find((l) => re.test(new URL(l).pathname) && !/\/(collections?|category|categories|blogs?|pages?)\//i.test(new URL(l).pathname));
+      const hit = links.find((l) => re.test(new URL(l).pathname) && couldBeProductPath(new URL(l).pathname));
       if (hit) return hit;
     }
     return null;
@@ -491,14 +534,13 @@ class StoreScan {
   }
 
   private async lookForGrievancePage(page: Page, home: Signals) {
-    // Many stores keep it on the contact or terms page rather than the footer.
-    const candidates = home.links.filter((l) => /contact|grievance|terms|legal|policies|about/i.test(new URL(l).pathname)).slice(0, 3);
-    for (const url of candidates) {
+    // Many stores keep it on the contact, privacy or terms page rather than the footer.
+    for (const url of grievanceCandidates(home.links)) {
       if (!this.robots.isAllowed(url)) continue;
       await this.politeWait();
       const found = await page.context().request
         .get(url, { timeout: 15_000, maxRedirects: 3 })
-        .then(async (r) => r.ok() && /grievance\s+(officer|redressal|cell)/i.test(await r.text()))
+        .then(async (r) => r.ok() && GRIEVANCE_TEXT.test((await r.text()).replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ")))
         .catch(() => false);
       if (found) {
         this.grievanceFound = true;
