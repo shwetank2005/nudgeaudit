@@ -190,7 +190,9 @@ export function reportItems(r: ScanResult): ReportItem[] {
       hit.viewports.add(f.viewport);
       continue;
     }
-    const item: ReportItem = { check: f.check, severity: f.severity, title: f.title, evidence: f.evidence, seenOn: "", url: f.url, screenshot: f.screenshot, confidence: f.confidence };
+    // Older results: word voucher scarcity labels as such (newer scans already do).
+    const title = f.check === "false_urgency" && /^Low-stock message/.test(f.title) && /voucher|coupon|gift card/i.test(f.evidence) ? f.title.replace(/^Low-stock message on the (.+?); confirm it reflects real inventory$/, "Scarcity label on gift-voucher or coupon offers on the $1; confirm it is real") : f.title;
+    const item: ReportItem = { check: f.check, severity: f.severity, title, evidence: f.evidence, seenOn: "", url: f.url, screenshot: f.screenshot, confidence: f.confidence };
     byKey.set(key, { item, viewports: new Set([f.viewport]), page: PAGE_LABEL[f.page] });
     items.push(item);
   }
