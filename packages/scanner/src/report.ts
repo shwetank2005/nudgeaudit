@@ -110,6 +110,8 @@ h3 { font-size: 11.5pt; margin: 0 0 2mm; }
 .score .of { font-size: 10pt; color: rgba(255,255,255,.6); }
 .band { display: inline-block; margin-top: 3mm; font-size: 8.5pt; font-weight: 700; padding: 1mm 3mm; border-radius: 3mm; }
 .band.low_risk { background: var(--teal-soft); color: var(--teal); } .band.needs_attention { background: var(--amber-soft); color: var(--amber); } .band.high_risk { background: var(--red-soft); color: var(--red); }
+.countlabel { font-size: 7.5pt; text-transform: uppercase; letter-spacing: .06em; color: rgba(255,255,255,.55); margin-bottom: 3mm; }
+.countnote { font-size: 8.5pt; color: rgba(255,255,255,.7); margin-top: 4mm; }
 .counts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4mm; align-content: center; }
 .count { border-left: 2px solid; padding-left: 3mm; }
 .count b { display: block; font-size: 20pt; line-height: 1.1; }
@@ -130,7 +132,9 @@ td.s { width: 24mm; }
 .section-gap { margin-top: 8mm; }
 .summary table { font-size: 8.5pt; }
 .summary td { padding: 1.5mm 2.5mm; }
-.summary .section-gap { margin-top: 6mm; }
+.summary .section-gap { margin-top: 5mm; }
+.summary h2 { font-size: 13pt; margin-bottom: 2.5mm; }
+.summary .head { margin-bottom: 6mm; }
 .scope table { font-size: 8pt; }
 .scope td { padding: 1.2mm 2.5mm; }
 .scope .section-gap { margin-top: 6mm; }
@@ -159,12 +163,35 @@ function foot(n: number, total: number) {
   return `<div class="foot"><span>NudgeAudit</span><span>Self-audit aid, not legal advice or a certification.</span><span>${n} / ${total}</span></div>`;
 }
 
+/** Findings are individual things we saw; checks are the 17 rows. Keep the two counts apart in all wording. */
+function findingCounts(r: ScanResult) {
+  const fix = r.findings.filter((f) => f.severity === "fix").length;
+  return { fix, review: r.findings.length - fix, total: r.findings.length };
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
 function headline(r: ScanResult): string {
-  const { fix, review } = r.counts;
+  const f = findingCounts(r);
   if (r.error) return "We could not complete this scan";
-  if (fix) return `${fix} ${fix === 1 ? "issue" : "issues"} to fix before your certificate goes live`;
-  if (review) return `No clear breaches found. ${review} ${review === 1 ? "item needs" : "items need"} a closer look`;
+  if (f.fix) return `${plural(f.fix, "finding", "findings")} to fix before your certificate goes live`;
+  if (f.review) return `No clear breaches found. ${plural(f.review, "finding needs", "findings need")} a closer look`;
   return "No dark patterns found on the pages we tested";
+}
+
+function findingSummary(r: ScanResult): string {
+  const f = findingCounts(r);
+  const affected = r.counts.fix + r.counts.review;
+  if (!f.total) return "No findings on the pages we tested.";
+  return `${plural(f.total, "finding", "findings")} (${f.fix} to fix, ${f.review} to review) across ${plural(affected, "check", "checks")}. Each finding has its own page after this summary.`;
+}
+
+/** Catalogue entries abbreviate the two instruments; spell them out in the report. */
+function legalText(check: CheckResult["check"]): string {
+  return CHECK_BY_ID[check].legal
+    .replace(/^Guidelines,/, "CCPA Guidelines for Prevention and Regulation of Dark Patterns, 2023,")
+    .replace(/^Rules (\d)/, "Consumer Protection (E-Commerce) Rules, 2020, as amended in 2026, rule $1")
+    .replace(/\.$/, "");
 }
 
 const METHOD_TAG = { reviewer_test: "Tested by reviewer", store_declaration: "Declared by store", scan: "" } as const;
@@ -176,8 +203,10 @@ function pill(c: CheckResult) {
 
 function checkRow(c: CheckResult, i: number | null, findings: Map<string, Finding>) {
   const f = c.findingIds.map((id) => findings.get(id)).find(Boolean);
+  const more = c.findingIds.length - 1;
   let what = f ? f.title : (c.note ?? CHECK_BY_ID[c.check].description);
   if (what.length > 120) what = `${what.slice(0, 117).replace(/\s+\S*$/, "")}…`;
+  if (f && more > 0) what += ` (+${more} more)`;
   const tag = c.method && c.method !== "scan" ? `<br><span class="muted" style="font-size:7.5pt">${METHOD_TAG[c.method]}</span>` : "";
   return `<tr>${i === null ? "" : `<td class="n">${i}</td>`}<td>${esc(c.name)}</td><td>${esc(what)}${tag}</td><td class="s">${pill(c)}</td></tr>`;
 }
@@ -198,7 +227,8 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
   const scope = scopeText(r);
   const byId = new Map(r.findings.map((f) => [f.id, f]));
   const order = { fix: 0, review: 1 } as const;
-  const findings = [...r.findings].sort((a, b) => order[a.severity] - order[b.severity] || b.confidence - a.confidence);
+  const pos = new Map(r.checks.map((c, i) => [c.check, i]));
+  const findings = [...r.findings].sort((a, b) => order[a.severity] - order[b.severity] || pos.get(a.check)! - pos.get(b.check)! || b.confidence - a.confidence);
   const total = 3 + findings.length + r.checks.filter((c) => c.method === "reviewer_test").length;
   const patterns = r.checks.filter((c) => CHECK_BY_ID[c.check].kind === "pattern");
   const duties = r.checks.filter((c) => CHECK_BY_ID[c.check].kind === "duty");
@@ -215,11 +245,15 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
   <div class="store">${esc(r.host)}${o.businessName ? ` &nbsp;·&nbsp; ${esc(o.businessName)}` : ""}</div>
   <div class="scorecard">
     <div class="score"><div class="num">${r.score}</div><div class="of">out of 100</div><div class="band ${r.band}">${BAND_LABEL[r.band]}</div></div>
-    <div class="counts">
-      <div class="count fix"><b>${r.counts.fix}</b><span>Fix now</span></div>
-      <div class="count review"><b>${r.counts.review}</b><span>Review</span></div>
-      <div class="count pass"><b>${r.counts.pass}</b><span>Passed</span></div>
-      <div class="count na"><b>${r.counts.not_checked}</b><span>Not checked</span></div>
+    <div>
+      <div class="countlabel">The 17 checks</div>
+      <div class="counts">
+        <div class="count fix"><b>${r.counts.fix}</b><span>To fix</span></div>
+        <div class="count review"><b>${r.counts.review}</b><span>To review</span></div>
+        <div class="count pass"><b>${r.counts.pass}</b><span>Passed</span></div>
+        <div class="count na"><b>${r.counts.not_checked}</b><span>Not checked</span></div>
+      </div>
+      <div class="countnote">${esc(findingSummary(r))}</div>
     </div>
   </div>
   <dl class="cover-facts">
@@ -235,6 +269,7 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
 <section class="page summary">
   ${head(r, id)}
   <div class="eyebrow">Summary</div>
+  <p class="muted" style="margin:0 0 5mm;font-size:9pt">${esc(findingSummary(r))}</p>
   <h2>The 13 dark patterns</h2>
   <table><thead><tr><th>#</th><th>Pattern</th><th>What we found</th><th>Status</th></tr></thead>
   <tbody>${patterns.map((c, i) => checkRow(c, i + 1, byId)).join("")}</tbody></table>
@@ -255,15 +290,15 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
   <div class="eyebrow">Finding ${i + 1} of ${findings.length} · ${sev}</div>
   <div class="finding-head"><h2>${esc(f.title)}</h2><span class="pill ${f.severity}">${esc(info.name)}</span></div>
   <div class="shot">
-    <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp; ${esc(f.url.replace(/^https?:\/\//, "").slice(0, 90))} · ${f.viewport} · ${istDateTime(r.finishedAt)}</div>
+    <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp; ${esc(f.url.replace(/^https?:\/\//, "").slice(0, 90))} · ${f.viewport} · scanned ${istDate(r.finishedAt)}</div>
     ${img ? `<img src="${img}" alt="Screenshot for finding ${i + 1}">` : `<div class="none">No screenshot was captured for this finding. The evidence text below was read from the page.</div>`}
   </div>
   <dl class="kv">
-    <div><dt>What we saw</dt><dd>“${esc(f.evidence.slice(0, 300))}”</dd><dt>Seen on</dt><dd>${PAGE_LABEL[f.page]}, ${f.viewport}</dd></div>
-    <div><dt>Why it matters</dt><dd>${esc(info.description)}</dd><dt>Reference</dt><dd>${id}-${String(i + 1).padStart(2, "0")}</dd></div>
+    <div><dt>What we saw</dt><dd>“${esc(f.evidence.length > 300 ? `${f.evidence.slice(0, 297)}…` : f.evidence)}”</dd><dt>Seen on</dt><dd>${PAGE_LABEL[f.page]}, ${f.viewport}</dd></div>
+    <div><dt>What this pattern is</dt><dd>${esc(info.description)}</dd><dt>Reference</dt><dd>${id}-${String(i + 1).padStart(2, "0")}</dd></div>
   </dl>
-  <div class="rule"><b>Rule.</b> ${esc(info.legal)}.</div>
-  <div class="fixbox"><h3>How to fix it</h3><p>${esc(info.fix)} Then ask for a re-scan; a passed re-scan closes this finding.</p></div>
+  <div class="rule"><b>Rule.</b> ${esc(legalText(f.check))}.</div>
+  <div class="fixbox"><h3>${f.severity === "fix" ? "How to fix it" : "What to do"}</h3><p>${f.severity === "fix" ? esc(info.fix) : `Check whether this is accurate. If it is, keep a note of why (for example, live stock data) for your records. If it is not: ${esc(info.fix.charAt(0).toLowerCase() + info.fix.slice(1))}`} Then ask for a re-scan; a passed re-scan closes this finding.</p></div>
   ${foot(3 + i, total)}
 </section>`;
     }),
@@ -278,7 +313,7 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
   <div class="eyebrow">Reviewer check ${i + 1} of ${tested.length}</div>
   <div class="finding-head"><h2>${esc(c.name)}</h2>${pill(c)}</div>
   ${imgs.map((src, k) => `<div class="shot" style="margin-bottom:4mm"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp; Evidence ${k + 1} · captured by ${esc(reviewer ?? "reviewer")}</div><img src="${src}" alt="Evidence ${k + 1}" style="max-height:${imgs.length > 1 ? 70 : 120}mm"></div>`).join("")}
-  <dl class="kv"><div><dt>What the reviewer did and saw</dt><dd>${esc(c.note ?? "")}</dd></div><div><dt>Rule</dt><dd>${esc(CHECK_BY_ID[c.check].legal)}</dd></div></dl>
+  <dl class="kv"><div><dt>What the reviewer did and saw</dt><dd>${esc(c.note ?? "")}</dd></div><div><dt>Rule</dt><dd>${esc(legalText(c.check))}</dd></div></dl>
   ${c.status !== "pass" ? `<div class="fixbox"><h3>How to fix it</h3><p>${esc(CHECK_BY_ID[c.check].fix)}</p></div>` : ""}
   ${foot(3 + findings.length + i, total)}
 </section>`;
@@ -338,7 +373,7 @@ export function renderCertificateHtml(r: ScanResult, o: ReportOptions = {}): str
   const result = draft
     ? `Not yet issuable: ${reasons.join("; ")}.`
     : r.counts.review
-      ? `No “fix now” findings. ${r.counts.review} ${r.counts.review === 1 ? "item" : "items"} reviewed by the store.`
+      ? `No “fix now” findings. ${r.counts.review} ${r.counts.review === 1 ? "check has" : "checks have"} items for the store to review.`
       : "No open findings on the pages tested.";
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Self-audit statement ${id} · ${esc(r.host)}</title><style>${CSS}
 .cert { border: 1.5px solid var(--ink); border-radius: 5mm; padding: 12mm; position: relative; margin-top: 6mm; }
