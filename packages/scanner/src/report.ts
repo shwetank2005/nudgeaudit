@@ -180,31 +180,64 @@ interface ReportItem {
   confidence: number;
 }
 
+/** Headline for a check that failed because something is missing, rather than because of one thing we saw. */
+const MISSING_TITLE: Partial<Record<CheckResult["check"], string>> = {
+  grievance_officer: "Grievance officer details are not shown on the site",
+  country_of_origin: "The product page does not state a country of origin",
+  entity_details: "Business details are incomplete on the site",
+  prior_price: "Discounts don't show the 30-day prior price",
+};
+
+/** Where a "missing" check was looked for. */
+function missingSeenOn(r: ScanResult, check: CheckResult["check"]): string {
+  const ok = r.pages.filter((p) => p.ok);
+  const where = check === "country_of_origin" || check === "prior_price" ? ok.filter((p) => p.kind === "product") : ok;
+  const devices = [...new Set(where.map((p) => p.viewport))].sort().join(" and ");
+  if (check === "country_of_origin" || check === "prior_price") return `Product page, ${devices || "desktop"}`;
+  return `All ${ok.length} pages visited (listed on the last page)`;
+}
+
 export function reportItems(r: ScanResult): ReportItem[] {
   const items: ReportItem[] = [];
-  const byKey = new Map<string, { item: ReportItem; viewports: Set<string>; page: string }>();
+  // Merge only the same finding seen on the other device: same check, page and title, one per viewport.
+  const open = new Map<string, { item: ReportItem; viewports: string[]; page: string; evidence: string[] }>();
+  const all: { item: ReportItem; viewports: string[]; page: string; evidence: string[] }[] = [];
   for (const f of r.findings) {
-    const key = `${f.check}|${f.page}|${f.title}`;
-    const hit = byKey.get(key);
-    if (hit) {
-      hit.viewports.add(f.viewport);
-      continue;
-    }
     // Older results: word voucher scarcity labels as such (newer scans already do).
     const title = f.check === "false_urgency" && /^Low-stock message/.test(f.title) && /voucher|coupon|gift card/i.test(f.evidence) ? f.title.replace(/^Low-stock message on the (.+?); confirm it reflects real inventory$/, "Scarcity label on gift-voucher or coupon offers on the $1; confirm it is real") : f.title;
+    const key = `${f.check}|${f.page}|${title}`;
+    const hit = open.get(key);
+    if (hit && !hit.viewports.includes(f.viewport)) {
+      hit.viewports.push(f.viewport);
+      if (!hit.evidence.includes(f.evidence)) hit.evidence.push(`${f.viewport}: ${f.evidence}`);
+      continue;
+    }
     const item: ReportItem = { check: f.check, severity: f.severity, title, evidence: f.evidence, seenOn: "", url: f.url, screenshot: f.screenshot, confidence: f.confidence };
-    byKey.set(key, { item, viewports: new Set([f.viewport]), page: PAGE_LABEL[f.page] });
+    const entry = { item, viewports: [f.viewport], page: PAGE_LABEL[f.page], evidence: [f.evidence] };
+    if (!hit) open.set(key, entry);
+    all.push(entry);
     items.push(item);
   }
-  for (const { item, viewports, page } of byKey.values()) item.seenOn = `${page}, ${[...viewports].sort().join(" and ")}`;
+  for (const e of all) {
+    e.item.seenOn = `${e.page}, ${[...e.viewports].sort().join(" and ")}`;
+    if (e.evidence.length > 1) e.item.evidence = [`${e.viewports[0]}: ${e.evidence[0]}`, ...e.evidence.slice(1)].join("  ·  ");
+  }
   for (const c of r.checks) {
     if ((c.status === "fix" || c.status === "review") && c.findingIds.length === 0) {
-      items.push({ check: c.check, severity: c.status, title: c.note ?? `${c.name}: needs attention`, evidence: c.note ?? "", seenOn: "All pages visited (listed on the last page)", confidence: 1 });
+      items.push({ check: c.check, severity: c.status, title: MISSING_TITLE[c.check] ?? `${c.name}: needs attention`, evidence: c.note ?? "", seenOn: missingSeenOn(r, c.check), confidence: 1 });
     }
   }
   const order = { fix: 0, review: 1 } as const;
   const pos = new Map(r.checks.map((c, i) => [c.check, i]));
   return items.sort((a, b) => order[a.severity] - order[b.severity] || pos.get(a.check)! - pos.get(b.check)! || b.confidence - a.confidence);
+}
+
+/** Advice that depends on what was seen, not just the check. */
+function adviceFor(f: ReportItem): string {
+  const info = CHECK_BY_ID[f.check];
+  if (f.check === "false_urgency" && /^(Low-stock|Scarcity)/.test(f.title)) return "Show low-stock labels only when they come from live stock counts, and remove scarcity labels you cannot back with data.";
+  if (f.check === "false_urgency" && /viewer or sales counter/.test(f.title)) return "Remove viewer or sales counters unless they show real, live numbers you can back with data.";
+  return info.fix;
 }
 
 /** Findings are individual things we saw; checks are the 17 rows. Keep the two counts apart in all wording. */
@@ -349,10 +382,10 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
   </div>
   <dl class="kv">
     <div><dt>What we saw</dt><dd>${f.url ? `“${esc(f.evidence.length > 300 ? `${f.evidence.slice(0, 297)}…` : f.evidence)}”` : esc(f.evidence)}</dd><dt>Seen on</dt><dd>${esc(f.seenOn)}</dd></div>
-    <div><dt>What this pattern is</dt><dd>${esc(info.description)}</dd><dt>Reference</dt><dd>${id}-${String(i + 1).padStart(2, "0")}</dd></div>
+    <div><dt>${info.kind === "duty" ? "What the rule requires" : "What this pattern is"}</dt><dd>${esc(info.description)}</dd><dt>Reference</dt><dd>${id}-${String(i + 1).padStart(2, "0")}</dd></div>
   </dl>
   <div class="rule"><b>Rule.</b> ${esc(legalText(f.check))}.</div>
-  <div class="fixbox"><h3>${f.severity === "fix" || !f.url ? "How to fix it" : "What to do"}</h3><p>${f.severity === "fix" || !f.url ? esc(info.fix) : `Check whether this is accurate. If it is, keep a record that proves it (${esc(PROOF[f.check] ?? "for example, screenshots or data behind the claim")}). If it is not: ${esc(info.fix.charAt(0).toLowerCase() + info.fix.slice(1))}`} Then ask for a re-scan; a passed re-scan closes this finding.</p></div>
+  <div class="fixbox"><h3>${f.severity === "fix" || !f.url ? "How to fix it" : "What to do"}</h3><p>${f.severity === "fix" || !f.url ? esc(adviceFor(f)) : `Check whether this is accurate. If it is, keep a record that proves it (${esc(PROOF[f.check] ?? "for example, screenshots or data behind the claim")}). If it is not: ${esc(adviceFor(f).charAt(0).toLowerCase() + adviceFor(f).slice(1))}`} Then ask for a re-scan; a passed re-scan closes this finding.</p></div>
   ${foot(3 + i, total)}
 </section>`;
     }),

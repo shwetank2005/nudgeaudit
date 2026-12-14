@@ -174,3 +174,17 @@ describe("manual checks", async () => {
     expect(rejected.length).toBe(3);
   });
 });
+
+describe("report items", async () => {
+  const { reportItems } = await import("../src/report.js");
+  const f = (id: string, viewport: "desktop" | "mobile", evidence: string) => ({
+    id, check: "false_urgency" as const, severity: "fix" as const, title: "A live viewer or sales counter on the product page pushes buyers to act now",
+    evidence, page: "product" as const, viewport, url: "https://s.in/p", confidence: 0.9,
+  });
+  const r = { findings: [f("a", "desktop", "7 sold"), f("b", "desktop", "100 viewing"), f("c", "mobile", "7 sold")], checks: [], pages: [] } as unknown as ScanResult;
+  it("keeps two different findings on the same page and merges the other device", () => {
+    const items = reportItems(r);
+    expect(items.length).toBe(2);
+    expect(items.map((i) => i.seenOn).sort()).toEqual(["Product page, desktop", "Product page, desktop and mobile"]);
+  });
+});
