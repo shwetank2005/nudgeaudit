@@ -1,0 +1,394 @@
+/**
+ * Turns a ScanResult into the evidence report (PDF), the self-audit statement
+ * ("certificate", PDF) and a storefront badge (SVG), using the brand template.
+ *
+ * Honesty rules baked in here:
+ * - The statement is marked DRAFT while any "fix" finding is open.
+ * - Automated findings are labelled as not yet reviewed by a person unless `reviewedBy` is given.
+ * - Scope lists only the pages that actually loaded; checkout and payment are never tested.
+ */
+import { createHash } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { Browser } from "playwright";
+import { CHECK_BY_ID } from "./catalogue.js";
+import type { CheckResult, CheckStatus, Finding, ScanResult } from "./types.js";
+
+export interface ReportOptions {
+  /** Legal name of the business, if known. */
+  businessName?: string;
+  /** Person who reviewed the findings; omit for an unreviewed automated run. */
+  reviewedBy?: string;
+  /** Public site base for verify links. */
+  siteUrl?: string;
+}
+
+export interface ReportFiles {
+  reportPdf: string;
+  reportHtml: string;
+  certificatePdf: string;
+  certificateHtml: string;
+  badgeSvg: string;
+  reportId: string;
+}
+
+const STATUS_LABEL: Record<CheckStatus, string> = { fix: "Fix now", review: "Review", pass: "Passed", not_checked: "Not checked" };
+const STATUS_CLS: Record<CheckStatus, string> = { fix: "fix", review: "review", pass: "pass", not_checked: "na" };
+const BAND_LABEL: Record<ScanResult["band"], string> = { low_risk: "Low risk", needs_attention: "Needs attention", high_risk: "Fix before 1 Jan" };
+const PAGE_LABEL = { home: "Home page", collection: "Collection page", product: "Product page", cart: "Cart" } as const;
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+export function reportId(r: ScanResult): string {
+  const h = createHash("sha256").update(`${r.host}|${r.finishedAt}`).digest("hex").slice(0, 6).toUpperCase();
+  return `NA-${r.finishedAt.slice(0, 4)}-${h}`;
+}
+
+function istDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+}
+function istDateTime(iso: string): string {
+  return `${new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Kolkata" })} IST`;
+}
+function nextYear(iso: string): string {
+  const d = new Date(iso);
+  d.setUTCFullYear(d.getUTCFullYear() + 1);
+  return d.toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
+}
+
+/** "home, collection, product and cart; desktop and mobile" from the pages that loaded. */
+export function scopeText(r: ScanResult): { pages: string; devices: string; count: number } {
+  const ok = r.pages.filter((p) => p.ok);
+  const kinds = [...new Set(ok.map((p) => p.kind))].map((k) => PAGE_LABEL[k].replace(" page", "").toLowerCase());
+  const devices = [...new Set(ok.map((p) => p.viewport))];
+  const list = kinds.length > 1 ? `${kinds.slice(0, -1).join(", ")} and ${kinds.at(-1)}` : (kinds[0] ?? "none");
+  return { pages: list, devices: devices.length === 2 ? "desktop and mobile" : (devices[0] ?? "none"), count: ok.length };
+}
+
+const LOGO = (dark: boolean, h: number) => `
+<svg viewBox="0 0 300 64" height="${h}" role="img" aria-label="NudgeAudit">
+  <rect x="0" y="0" width="64" height="64" rx="14" ${dark ? 'fill="#FFFFFF" fill-opacity="0.08" stroke="#2EC4A6" stroke-opacity="0.35"' : 'fill="#0B1F33"'}/>
+  <circle cx="28" cy="28" r="15" fill="none" stroke="#2EC4A6" stroke-width="5"/>
+  <line x1="39" y1="39" x2="50" y2="50" stroke="#2EC4A6" stroke-width="6" stroke-linecap="round"/>
+  <path d="M21 28.5 L26 33.5 L35.5 23" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="80" y="42" font-family="Inter, 'Helvetica Neue', Arial, sans-serif" font-size="30" font-weight="700" letter-spacing="-0.6" fill="${dark ? "#FFFFFF" : "#0B1F33"}">Nudge<tspan fill="${dark ? "#2EC4A6" : "#0E8F7E"}">Audit</tspan></text>
+</svg>`;
+
+const MARK = (size: number) => `
+<svg viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true">
+  <rect x="0" y="0" width="64" height="64" rx="14" fill="#0B1F33"/>
+  <circle cx="28" cy="28" r="15" fill="none" stroke="#2EC4A6" stroke-width="5"/>
+  <line x1="39" y1="39" x2="50" y2="50" stroke="#2EC4A6" stroke-width="6" stroke-linecap="round"/>
+  <path d="M21 28.5 L26 33.5 L35.5 23" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`;
+
+const CSS = `
+@page { size: A4; margin: 0; }
+:root { --ink:#0B1F33; --ink-2:#33475B; --muted:#5B6B78; --line:#D5DDE3; --soft:#F3F6F8; --teal:#0E8F7E; --teal-2:#2EC4A6; --teal-soft:#E3F5F1; --amber:#B45309; --amber-soft:#FEF3E2; --red:#B42318; --red-soft:#FDECEA; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { font-family: Inter, "Helvetica Neue", Arial, sans-serif; color: var(--ink); font-size: 10.5pt; line-height: 1.45; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.page { width: 210mm; height: 297mm; padding: 18mm 18mm 16mm; position: relative; page-break-after: always; overflow: hidden; }
+.page:last-child { page-break-after: auto; }
+.head { display: flex; justify-content: space-between; align-items: center; padding-bottom: 6mm; border-bottom: 1px solid var(--line); margin-bottom: 8mm; }
+.head .meta { font-size: 8.5pt; color: var(--muted); text-align: right; }
+.foot { position: absolute; left: 18mm; right: 18mm; bottom: 10mm; display: flex; justify-content: space-between; gap: 6mm; font-size: 8pt; color: var(--muted); border-top: 1px solid var(--line); padding-top: 3mm; }
+h1 { font-size: 26pt; line-height: 1.1; letter-spacing: -0.02em; margin: 0 0 3mm; }
+h2 { font-size: 15pt; letter-spacing: -0.01em; margin: 0 0 4mm; line-height: 1.2; }
+h3 { font-size: 11.5pt; margin: 0 0 2mm; }
+.eyebrow { font-size: 8.5pt; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--teal); margin-bottom: 3mm; }
+.muted { color: var(--muted); }
+.cover { background: var(--ink); color: #fff; }
+.cover .head { border-bottom-color: rgba(255,255,255,.15); }
+.cover .head .meta { color: rgba(255,255,255,.6); }
+.cover .eyebrow { color: var(--teal-2); }
+.cover h1 { color: #fff; margin-top: 30mm; }
+.cover .store { font-size: 13pt; color: rgba(255,255,255,.8); margin-bottom: 14mm; }
+.scorecard { display: grid; grid-template-columns: 52mm 1fr; gap: 8mm; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14); border-radius: 5mm; padding: 8mm; }
+.score { text-align: center; }
+.score .num { font-size: 44pt; font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
+.score .of { font-size: 10pt; color: rgba(255,255,255,.6); }
+.band { display: inline-block; margin-top: 3mm; font-size: 8.5pt; font-weight: 700; padding: 1mm 3mm; border-radius: 3mm; }
+.band.low_risk { background: var(--teal-soft); color: var(--teal); } .band.needs_attention { background: var(--amber-soft); color: var(--amber); } .band.high_risk { background: var(--red-soft); color: var(--red); }
+.counts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4mm; align-content: center; }
+.count { border-left: 2px solid; padding-left: 3mm; }
+.count b { display: block; font-size: 20pt; line-height: 1.1; }
+.count span { font-size: 8.5pt; color: rgba(255,255,255,.7); }
+.count.fix { border-color: var(--red); } .count.review { border-color: #F2A33A; } .count.pass { border-color: var(--teal-2); } .count.na { border-color: rgba(255,255,255,.3); }
+.cover-facts { margin-top: 12mm; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6mm; font-size: 9pt; }
+.cover-facts dt { color: rgba(255,255,255,.55); font-size: 7.5pt; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 1mm; }
+.cover-facts dd { margin: 0; color: #fff; }
+.cover .note { margin-top: 12mm; font-size: 9pt; color: rgba(255,255,255,.65); max-width: 150mm; }
+.cover .foot { color: rgba(255,255,255,.55); border-top-color: rgba(255,255,255,.15); }
+table { width: 100%; border-collapse: collapse; font-size: 9pt; }
+th { text-align: left; font-size: 7.5pt; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; padding: 2mm 2.5mm; border-bottom: 1.5px solid var(--ink); }
+td { padding: 2mm 2.5mm; border-bottom: 1px solid var(--line); vertical-align: top; }
+td.n { color: var(--muted); width: 8mm; }
+td.s { width: 24mm; }
+.pill { display: inline-block; font-size: 7.5pt; font-weight: 700; padding: .6mm 2.2mm; border-radius: 3mm; white-space: nowrap; }
+.pill.fix { background: var(--red-soft); color: var(--red); } .pill.review { background: var(--amber-soft); color: var(--amber); } .pill.pass { background: var(--teal-soft); color: var(--teal); } .pill.na { background: var(--soft); color: var(--muted); }
+.section-gap { margin-top: 8mm; }
+.summary table { font-size: 8.5pt; }
+.summary td { padding: 1.5mm 2.5mm; }
+.summary .section-gap { margin-top: 6mm; }
+.finding-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 6mm; margin-bottom: 4mm; }
+.shot { border: 1px solid var(--line); border-radius: 3mm; overflow: hidden; background: #fff; }
+.shot .bar { background: var(--soft); border-bottom: 1px solid var(--line); padding: 1.5mm 3mm; font-size: 7.5pt; color: var(--muted); display: flex; gap: 1.5mm; align-items: center; white-space: nowrap; overflow: hidden; }
+.shot img { display: block; width: 100%; max-height: 105mm; object-fit: contain; object-position: top; background: #fff; }
+.shot .none { padding: 10mm; text-align: center; color: var(--muted); font-size: 9pt; }
+.dot { width: 2mm; height: 2mm; border-radius: 50%; background: var(--line); display: inline-block; flex: none; }
+.kv { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8mm; font-size: 9pt; margin: 5mm 0 0; }
+.kv dt { font-size: 7.5pt; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-top: 3mm; }
+.kv dd { margin: .8mm 0 0; overflow-wrap: anywhere; }
+.fixbox { background: var(--teal-soft); border-radius: 3mm; padding: 4mm 5mm; margin-top: 5mm; }
+.fixbox h3 { color: var(--teal); }
+.fixbox p { margin: 0; }
+.rule { font-size: 8.5pt; background: var(--soft); border-left: 3px solid var(--ink); padding: 3mm 4mm; margin-top: 5mm; }
+.limits { font-size: 9pt; color: var(--ink-2); padding-left: 5mm; }
+.limits li { margin-bottom: 1.8mm; }
+.draft { position: absolute; top: 9mm; right: 18mm; font-size: 7.5pt; font-weight: 700; letter-spacing: .08em; color: var(--amber); background: var(--amber-soft); padding: 1mm 2.5mm; border-radius: 3mm; }
+`;
+
+function head(r: ScanResult, id: string, dark = false) {
+  return `<div class="head">${LOGO(dark, dark ? 34 : 26)}<div class="meta">${dark ? `Report ${id}<br>Confidential to the store owner` : `${esc(r.host)} · ${istDate(r.finishedAt)}`}</div></div>`;
+}
+function foot(n: number, total: number) {
+  return `<div class="foot"><span>NudgeAudit</span><span>Self-audit aid, not legal advice or a certification.</span><span>${n} / ${total}</span></div>`;
+}
+
+function headline(r: ScanResult): string {
+  const { fix, review } = r.counts;
+  if (r.error) return "We could not complete this scan";
+  if (fix) return `${fix} ${fix === 1 ? "issue" : "issues"} to fix before your certificate goes live`;
+  if (review) return `No clear breaches found. ${review} ${review === 1 ? "item needs" : "items need"} a closer look`;
+  return "No dark patterns found on the pages we tested";
+}
+
+function checkRow(c: CheckResult, i: number | null, findings: Map<string, Finding>) {
+  const f = c.findingIds.map((id) => findings.get(id)).find(Boolean);
+  let what = f ? f.title : (c.note ?? CHECK_BY_ID[c.check].description);
+  if (what.length > 120) what = `${what.slice(0, 117).replace(/\s+\S*$/, "")}…`;
+  return `<tr>${i === null ? "" : `<td class="n">${i}</td>`}<td>${esc(c.name)}</td><td>${esc(what)}</td><td class="s"><span class="pill ${STATUS_CLS[c.status]}">${STATUS_LABEL[c.status]}</span></td></tr>`;
+}
+
+async function imgData(outDir: string, rel?: string): Promise<string | null> {
+  if (!rel) return null;
+  try {
+    const buf = await readFile(join(outDir, rel));
+    const type = rel.endsWith(".png") ? "image/png" : "image/jpeg";
+    return `data:${type};base64,${buf.toString("base64")}`;
+  } catch {
+    return null;
+  }
+}
+
+export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportOptions = {}): Promise<string> {
+  const id = reportId(r);
+  const scope = scopeText(r);
+  const byId = new Map(r.findings.map((f) => [f.id, f]));
+  const order = { fix: 0, review: 1 } as const;
+  const findings = [...r.findings].sort((a, b) => order[a.severity] - order[b.severity] || b.confidence - a.confidence);
+  const total = 3 + findings.length;
+  const patterns = r.checks.filter((c) => CHECK_BY_ID[c.check].kind === "pattern");
+  const duties = r.checks.filter((c) => CHECK_BY_ID[c.check].kind === "duty");
+  const reviewed = o.reviewedBy ? `Reviewed by ${esc(o.reviewedBy)}` : "Automated scan. Findings have not yet been reviewed by a person.";
+
+  const cover = `
+<section class="page cover">
+  ${head(r, id, true)}
+  <div class="eyebrow">Dark-pattern self-audit report</div>
+  <h1>${esc(headline(r))}</h1>
+  <div class="store">${esc(r.host)}${o.businessName ? ` &nbsp;·&nbsp; ${esc(o.businessName)}` : ""}</div>
+  <div class="scorecard">
+    <div class="score"><div class="num">${r.score}</div><div class="of">out of 100</div><div class="band ${r.band}">${BAND_LABEL[r.band]}</div></div>
+    <div class="counts">
+      <div class="count fix"><b>${r.counts.fix}</b><span>Fix now</span></div>
+      <div class="count review"><b>${r.counts.review}</b><span>Review</span></div>
+      <div class="count pass"><b>${r.counts.pass}</b><span>Passed</span></div>
+      <div class="count na"><b>${r.counts.not_checked}</b><span>Not checked</span></div>
+    </div>
+  </div>
+  <dl class="cover-facts">
+    <div><dt>Scanned</dt><dd>${istDateTime(r.finishedAt)}</dd></div>
+    <div><dt>Pages tested</dt><dd>${scope.count} page loads: ${esc(scope.pages)}; ${scope.devices}</dd></div>
+    <div><dt>Rules checked against</dt><dd>CCPA Dark Patterns Guidelines 2023; E-Commerce Rules as amended 2026</dd></div>
+  </dl>
+  <p class="note">${reviewed} Items marked “Review” need a person to confirm them against the live site.</p>
+  ${foot(1, total)}
+</section>`;
+
+  const summary = `
+<section class="page summary">
+  ${head(r, id)}
+  <div class="eyebrow">Summary</div>
+  <h2>The 13 dark patterns</h2>
+  <table><thead><tr><th>#</th><th>Pattern</th><th>What we found</th><th>Status</th></tr></thead>
+  <tbody>${patterns.map((c, i) => checkRow(c, i + 1, byId)).join("")}</tbody></table>
+  <h2 class="section-gap">Other duties from 1 Jan 2027</h2>
+  <table><thead><tr><th>Check</th><th>What we found</th><th>Status</th></tr></thead>
+  <tbody>${duties.map((c) => checkRow(c, null, byId)).join("")}</tbody></table>
+  ${foot(2, total)}
+</section>`;
+
+  const findingPages = await Promise.all(
+    findings.map(async (f, i) => {
+      const info = CHECK_BY_ID[f.check];
+      const img = await imgData(outDir, f.screenshot);
+      const sev = f.severity === "fix" ? "Fix now" : "Review";
+      return `
+<section class="page">
+  ${head(r, id)}
+  <div class="eyebrow">Finding ${i + 1} of ${findings.length} · ${sev}</div>
+  <div class="finding-head"><h2>${esc(f.title)}</h2><span class="pill ${f.severity}">${esc(info.name)}</span></div>
+  <div class="shot">
+    <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp; ${esc(f.url.replace(/^https?:\/\//, "").slice(0, 90))} · ${f.viewport} · ${istDateTime(r.finishedAt)}</div>
+    ${img ? `<img src="${img}" alt="Screenshot for finding ${i + 1}">` : `<div class="none">No screenshot was captured for this finding. The evidence text below was read from the page.</div>`}
+  </div>
+  <dl class="kv">
+    <div><dt>What we saw</dt><dd>“${esc(f.evidence.slice(0, 300))}”</dd><dt>Seen on</dt><dd>${PAGE_LABEL[f.page]}, ${f.viewport}</dd></div>
+    <div><dt>Why it matters</dt><dd>${esc(info.description)}</dd><dt>Reference</dt><dd>${id}-${String(i + 1).padStart(2, "0")}</dd></div>
+  </dl>
+  <div class="rule"><b>Rule.</b> ${esc(info.legal)}.</div>
+  <div class="fixbox"><h3>How to fix it</h3><p>${esc(info.fix)} Then ask for a re-scan; a passed re-scan closes this finding.</p></div>
+  ${foot(3 + i, total)}
+</section>`;
+    }),
+  );
+
+  const notChecked = r.checks.filter((c) => c.status === "not_checked");
+  const scopePage = `
+<section class="page">
+  ${head(r, id)}
+  <div class="eyebrow">Method, scope and limits</div>
+  <h2>How this audit was done</h2>
+  <ul class="limits">
+    <li>An automated browser visited ${esc(r.finalUrl)} as a first-time shopper on ${scope.devices}, and loaded the ${esc(scope.pages)} pages (${scope.count} page loads).</li>
+    <li>Countdown timers were re-read after a few seconds and again in a fresh browser session, to see whether they restart for each visitor.</li>
+    <li>One item was added to the cart in the bot's own session to check for added fees and add-ons. No order was placed, and checkout and payment pages are blocked in code.</li>
+    <li>robots.txt was respected and page loads were spaced out.</li>
+    <li>${reviewed}</li>
+  </ul>
+  <h3 class="section-gap">Not covered by this scan</h3>
+  <ul class="limits">
+    ${notChecked.map((c) => `<li><b>${esc(c.name)}.</b> ${esc(c.note ?? CHECK_BY_ID[c.check].publicScanLimit ?? "Not tested.")}</li>`).join("")}
+    <li>Checkout and payment steps, logged-in areas, mobile apps, marketplace listings, emails and ads.</li>
+    <li>Offers shown only to logged-in or returning customers.</li>
+  </ul>
+  <h3 class="section-gap">Pages visited</h3>
+  <table><thead><tr><th>Page</th><th>Device</th><th>Address</th><th>Result</th></tr></thead><tbody>
+    ${r.pages.map((p) => `<tr><td>${PAGE_LABEL[p.kind]}</td><td>${p.viewport}</td><td style="overflow-wrap:anywhere">${esc(p.url.slice(0, 80))}</td><td>${p.ok ? "Loaded" : esc(p.skippedByRobots ? "Skipped (robots.txt)" : (p.error ?? "Failed").slice(0, 40))}</td></tr>`).join("")}
+  </tbody></table>
+  <p class="muted section-gap" style="font-size:8.5pt">This report helps the store carry out its own self-audit. It is not legal advice, and NudgeAudit does not certify compliance. Mapping of checks to the rules: see the Rule line on each finding.</p>
+  ${foot(total, total)}
+</section>`;
+
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>NudgeAudit report ${id} · ${esc(r.host)}</title><style>${CSS}</style></head><body>${cover}${summary}${findingPages.join("")}${scopePage}</body></html>`;
+}
+
+export function renderCertificateHtml(r: ScanResult, o: ReportOptions = {}): string {
+  const id = reportId(r);
+  const scope = scopeText(r);
+  const open = r.counts.fix;
+  const draft = open > 0;
+  const site = (o.siteUrl ?? "https://nudgeaudit.in").replace(/\/$/, "");
+  const owner = o.businessName ? esc(o.businessName) : "The owner of this store";
+  const result = draft
+    ? `${open} open ${open === 1 ? "finding" : "findings"} to fix, ${r.counts.review} to review. Statement can be issued after a passed re-scan.`
+    : r.counts.review
+      ? `No “fix now” findings. ${r.counts.review} ${r.counts.review === 1 ? "item" : "items"} reviewed by the store.`
+      : "No open findings on the pages tested.";
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Self-audit statement ${id} · ${esc(r.host)}</title><style>${CSS}
+.cert { border: 1.5px solid var(--ink); border-radius: 5mm; padding: 12mm; position: relative; margin-top: 6mm; }
+.cert .seal { position: absolute; top: 12mm; right: 12mm; }
+.cert dl { display: grid; grid-template-columns: 44mm 1fr; gap: 3mm 6mm; font-size: 10pt; margin: 8mm 0 0; }
+.cert dt { color: var(--muted); }
+.cert dd { margin: 0; }
+.sign { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; margin-top: 14mm; font-size: 9pt; color: var(--muted); }
+.sign div { border-top: 1px solid var(--ink); padding-top: 2mm; }
+.wm { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.wm span { transform: rotate(-28deg); font-size: 70pt; font-weight: 800; letter-spacing: .1em; color: rgba(180,83,9,.08); }
+</style></head><body>
+<section class="page">
+  ${draft ? '<div class="draft">DRAFT · FIXES PENDING</div><div class="wm"><span>DRAFT</span></div>' : ""}
+  ${head(r, id)}
+  <div class="eyebrow">Dark-pattern self-audit statement</div>
+  <h1 style="font-size:22pt">${esc(r.host)}</h1>
+  <p class="muted" style="margin:0">Statement ${id}</p>
+  <div class="cert">
+    <div class="seal">${MARK(56)}</div>
+    <p style="max-width:125mm;margin:0;font-size:10.5pt">${owner} has carried out a self-audit of ${esc(r.host)} for the dark patterns listed in Annexure 1 of the CCPA Guidelines for Prevention and Regulation of Dark Patterns, 2023, as required by the Consumer Protection (E-Commerce) Rules, 2020, as amended in 2026.</p>
+    <dl>
+      <dt>Audit date</dt><dd>${istDate(r.finishedAt)}</dd>
+      <dt>Scope</dt><dd>Website ${esc(r.host)}: ${esc(scope.pages)} pages; ${scope.devices}. Checkout and payment not tested.</dd>
+      <dt>Method</dt><dd>Automated shopper walk-through with screenshot evidence; 13 patterns plus 4 related duties. ${o.reviewedBy ? `Reviewed by ${esc(o.reviewedBy)}.` : "Not yet reviewed by a person."}</dd>
+      <dt>Result</dt><dd>${esc(result)}</dd>
+      <dt>Verify</dt><dd>${esc(site.replace(/^https?:\/\//, ""))}/v/${id}</dd>
+      <dt>Next audit due</dt><dd>${nextYear(r.finishedAt)}</dd>
+    </dl>
+    <div class="sign"><div>Signed for the store (name, designation)</div><div>Date</div></div>
+  </div>
+  <h3 class="section-gap">What this statement does and does not say</h3>
+  <ul class="limits">
+    <li>It records a self-audit by the store, with evidence gathered by NudgeAudit on the date above, for the pages and devices listed.</li>
+    <li>It does not cover mobile apps, marketplace listings, emails, ads, logged-in areas, or checkout and payment steps.</li>
+    <li>It is not legal advice, a government certification, or a guarantee of compliance. NudgeAudit is not affiliated with the Central Consumer Protection Authority.</li>
+  </ul>
+  ${foot(1, 1)}
+</section></body></html>`;
+}
+
+export function renderBadgeSvg(r: ScanResult): string {
+  const date = istDate(r.finishedAt);
+  const done = r.counts.fix === 0;
+  const line2 = done ? `Completed ${date}` : `In progress · scanned ${date}`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 272 72" width="272" height="72" role="img" aria-label="Dark-pattern self-audit ${esc(line2)}. Verify with NudgeAudit.">
+  <rect x="0.75" y="0.75" width="270.5" height="70.5" rx="14" fill="#FFFFFF" stroke="#D5DDE3" stroke-width="1.5"/>
+  <g transform="translate(12 12) scale(0.75)">
+    <rect x="0" y="0" width="64" height="64" rx="14" fill="#0B1F33"/>
+    <circle cx="28" cy="28" r="15" fill="none" stroke="#2EC4A6" stroke-width="5"/>
+    <line x1="39" y1="39" x2="50" y2="50" stroke="#2EC4A6" stroke-width="6" stroke-linecap="round"/>
+    <path d="M21 28.5 L26 33.5 L35.5 23" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g font-family="Inter, 'Helvetica Neue', Arial, sans-serif">
+    <text x="72" y="27" font-size="13.5" font-weight="700" fill="#0B1F33">Dark-pattern self-audit</text>
+    <text x="72" y="44" font-size="11.5" font-weight="500" fill="${done ? "#0E8F7E" : "#B45309"}">${esc(line2)}</text>
+    <text x="72" y="59" font-size="10" fill="#5B6B78">Checked with NudgeAudit · Verify ›</text>
+  </g>
+</svg>
+`;
+}
+
+async function toPdf(browser: Browser, html: string, file: string) {
+  const ctx = await browser.newContext();
+  try {
+    const page = await ctx.newPage();
+    // Block all network: the HTML is self-contained (images are data URIs).
+    await page.route("**/*", (route) => (route.request().url().startsWith("data:") ? route.continue() : route.abort()));
+    await page.setContent(html, { waitUntil: "load" });
+    await page.pdf({ path: file, format: "A4", printBackground: true, preferCSSPageSize: true });
+  } finally {
+    await ctx.close();
+  }
+}
+
+/** Writes report.html/pdf, certificate.html/pdf and badge.svg next to result.json. */
+export async function writeAuditFiles(r: ScanResult, outDir: string, browser: Browser, o: ReportOptions = {}): Promise<ReportFiles> {
+  if (r.error) throw new Error(`Scan did not complete (${r.error}); refusing to write a report.`);
+  const files: ReportFiles = {
+    reportHtml: join(outDir, "report.html"),
+    reportPdf: join(outDir, "report.pdf"),
+    certificateHtml: join(outDir, "certificate.html"),
+    certificatePdf: join(outDir, "certificate.pdf"),
+    badgeSvg: join(outDir, "badge.svg"),
+    reportId: reportId(r),
+  };
+  const report = await renderReportHtml(r, outDir, o);
+  const cert = renderCertificateHtml(r, o);
+  await writeFile(files.reportHtml, report);
+  await writeFile(files.certificateHtml, cert);
+  await writeFile(files.badgeSvg, renderBadgeSvg(r));
+  await toPdf(browser, report, files.reportPdf);
+  await toPdf(browser, cert, files.certificatePdf);
+  return files;
+}
+

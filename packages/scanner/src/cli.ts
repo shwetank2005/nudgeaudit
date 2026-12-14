@@ -5,9 +5,10 @@ import { Command } from "commander";
 import { chromium } from "playwright";
 import { readStoreList, runBatch, storeDirName, writeReports } from "./batch.js";
 import { CHECK_BY_ID } from "./catalogue.js";
+import { writeAuditFiles } from "./report.js";
 import { scanStore } from "./scan.js";
 import { startServer } from "./server.js";
-import type { ScanMode } from "./types.js";
+import type { ScanMode, ScanResult } from "./types.js";
 
 const program = new Command().name("nudgeaudit").description("Dark-pattern scanner for public store pages");
 const BOT_INFO_URL = process.env.BOT_INFO_URL;
@@ -29,6 +30,49 @@ program
       console.log(`\nFindings (${r.findings.length}):`);
       for (const f of r.findings) console.log(`  [${f.severity}] ${CHECK_BY_ID[f.check].name}: ${f.title}\n      "${f.evidence}"  ${f.screenshot ?? ""}`);
       console.log(`\nWrote ${join(out, "result.json")}`);
+    } finally {
+      await browser.close();
+    }
+  });
+
+program
+  .command("audit")
+  .argument("<url>", "store URL, e.g. brand.in")
+  .description("full scan, then write report.pdf, certificate.pdf and badge.svg")
+  .option("-o, --out <dir>", "output directory", "")
+  .option("--business <name>", "legal name of the business, shown on the report and statement")
+  .option("--reviewed-by <name>", "person who reviewed the findings")
+  .action(async (url: string, o: { out: string; business?: string; reviewedBy?: string }) => {
+    const out = resolve(o.out || join("results", "audits", storeDirName(url)));
+    const browser = await chromium.launch();
+    try {
+      const r = await scanStore(url, { mode: "full", outDir: out, browser, botInfoUrl: BOT_INFO_URL, log: (m) => console.error(m) });
+      if (r.error) {
+        console.log(`\nScan error: ${r.error}\nNo report written: an incomplete scan must not produce a report or statement.`);
+        process.exitCode = 1;
+        return;
+      }
+      console.log(`\n${r.host}  score ${r.score}/100 (${r.band})  fix ${r.counts.fix}, review ${r.counts.review}, pass ${r.counts.pass}`);
+      const f = await writeAuditFiles(r, out, browser, { businessName: o.business, reviewedBy: o.reviewedBy, siteUrl: process.env.SITE_URL });
+      console.log(`Report ${f.reportId}\n  ${f.reportPdf}\n  ${f.certificatePdf}\n  ${f.badgeSvg}`);
+    } finally {
+      await browser.close();
+    }
+  });
+
+program
+  .command("pdf")
+  .argument("<dir>", "a scan output directory containing result.json")
+  .description("rebuild report.pdf, certificate.pdf and badge.svg from an existing scan")
+  .option("--business <name>", "legal name of the business")
+  .option("--reviewed-by <name>", "person who reviewed the findings")
+  .action(async (dir: string, o: { business?: string; reviewedBy?: string }) => {
+    const out = resolve(dir);
+    const r = JSON.parse(await readFile(join(out, "result.json"), "utf8")) as ScanResult;
+    const browser = await chromium.launch();
+    try {
+      const f = await writeAuditFiles(r, out, browser, { businessName: o.business, reviewedBy: o.reviewedBy, siteUrl: process.env.SITE_URL });
+      console.log(`Report ${f.reportId}\n  ${f.reportPdf}\n  ${f.certificatePdf}\n  ${f.badgeSvg}`);
     } finally {
       await browser.close();
     }

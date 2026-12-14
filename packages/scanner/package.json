@@ -15,7 +15,9 @@
     "test": "vitest run",
     "scan": "tsx src/cli.ts scan",
     "batch": "tsx src/cli.ts batch",
-    "serve": "tsx src/cli.ts serve"
+    "serve": "tsx src/cli.ts serve",
+    "audit": "tsx src/cli.ts audit",
+    "pdf": "tsx src/cli.ts pdf"
   },
   "dependencies": {
     "commander": "^14.0.0",

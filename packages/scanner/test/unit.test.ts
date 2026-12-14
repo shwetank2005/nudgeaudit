@@ -4,6 +4,7 @@ import { readStoreList } from "../src/batch.js";
 import { parseCsv, toCsv } from "../src/csv.js";
 import { isCheckoutUrl, isPrivateAddress, normalizeStoreUrl } from "../src/guard.js";
 import { judgeTimer, parseCountdownSeconds, timerReset } from "../src/timer.js";
+import type { ScanResult } from "../src/types.js";
 
 describe("timer", () => {
   it("parses common countdown formats", () => {
@@ -111,5 +112,27 @@ describe("discovery", () => {
     expect(storeSubdomain(["https://b.in/local"], ["https://blog.b.in/"])).toBeNull();
     const many = Array.from({ length: 20 }, (_, i) => `https://b.in/p${i}`);
     expect(storeSubdomain(many, ["https://shop.b.in/"])).toBeNull();
+  });
+});
+
+describe("report", async () => {
+  const { renderCertificateHtml, renderBadgeSvg, renderReportHtml, writeAuditFiles } = await import("../src/report.js");
+  const base: ScanResult = {
+    version: 1, inputUrl: "https://shop.in", finalUrl: "https://shop.in/", host: "shop.in", platform: "shopify",
+    startedAt: "2026-12-14T10:00:00Z", finishedAt: "2026-12-14T10:02:00Z", durationMs: 120000, mode: "full",
+    score: 85, band: "low_risk", counts: { fix: 1, review: 0, pass: 12, not_checked: 4 },
+    checks: buildChecks([], { pages: new Set(["home", "product", "cart"]), grievanceFound: true, countryOfOriginFound: true, entity: { legalName: true, address: true, contact: true }, addedToCart: true, modalsSeen: 0 }),
+    findings: [], pages: [{ kind: "home", viewport: "desktop", url: "https://shop.in/", ok: true }],
+  };
+  it("marks the statement as draft while a fix finding is open", () => {
+    expect(renderCertificateHtml(base)).toContain("DRAFT");
+    expect(renderCertificateHtml({ ...base, counts: { ...base.counts, fix: 0 } })).not.toContain("DRAFT");
+    expect(renderBadgeSvg(base)).toContain("In progress");
+  });
+  it("says when findings were not reviewed by a person", async () => {
+    expect(await renderReportHtml(base, "/nonexistent")).toContain("not yet been reviewed by a person");
+  });
+  it("refuses to write files for a failed scan", async () => {
+    await expect(writeAuditFiles({ ...base, error: "timeout" }, "/tmp", null as never)).rejects.toThrow(/refusing/);
   });
 });

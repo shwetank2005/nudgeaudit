@@ -3,3 +3,4 @@ export { runBatch, readStoreList, writeReports, type BatchOptions, type StoreRow
 export { startServer, publicView, type ServerOptions } from "./server.js";
 export { CATALOGUE, CHECK_BY_ID, type CheckInfo } from "./catalogue.js";
 export * from "./types.js";
+export { writeAuditFiles, renderReportHtml, renderCertificateHtml, renderBadgeSvg, reportId, type ReportOptions, type ReportFiles } from "./report.js";
