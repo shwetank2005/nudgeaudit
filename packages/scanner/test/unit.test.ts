@@ -188,3 +188,26 @@ describe("report items", async () => {
     expect(items.map((i) => i.seenOn).sort()).toEqual(["Product page, desktop", "Product page, desktop and mobile"]);
   });
 });
+
+describe("accounts", async () => {
+  const { emailMatchesHost, pageHasToken } = await import("../src/accounts.js");
+  const { encrypt, decrypt, secretKey } = await import("../src/secrets.js");
+  it("accepts only the store's own email domain", () => {
+    expect(emailMatchesHost("a@brand.in", "shop.brand.in")).toBe(true);
+    expect(emailMatchesHost("a@brand.in", "brand.in")).toBe(true);
+    expect(emailMatchesHost("a@gmail.com", "brand.in")).toBe(false);
+    expect(emailMatchesHost("a@notbrand.in", "brand.in")).toBe(false);
+  });
+  it("finds the ownership tag only with the exact token", () => {
+    expect(pageHasToken('<head><meta name="nudgeaudit-verify" content="na-abc"></head>', "na-abc")).toBe(true);
+    expect(pageHasToken('<meta content="na-abc" name="nudgeaudit-verify" />', "na-abc")).toBe(true);
+    expect(pageHasToken('<meta name="nudgeaudit-verify" content="na-abcd">', "na-abc")).toBe(false);
+    expect(pageHasToken("<p>na-abc</p>", "na-abc")).toBe(false);
+  });
+  it("encrypts test logins", () => {
+    const key = secretKey("ab".repeat(32))!;
+    const blob = encrypt("secret", key);
+    expect(blob).not.toContain("secret");
+    expect(decrypt(blob, key)).toBe("secret");
+  });
+});

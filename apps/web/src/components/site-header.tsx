@@ -25,9 +25,14 @@ export function SiteHeader() {
             </Link>
           ))}
         </nav>
-        <Button asChild size="sm" variant="accent">
-          <Link href="/#scan">Free scan</Link>
-        </Button>
+        <div className="flex items-center gap-1">
+          <Link href="/account" className="hidden rounded-lg px-3 py-1.5 text-[13px] text-white/65 transition-colors hover:bg-white/[0.06] hover:text-white sm:block">
+            Sign in
+          </Link>
+          <Button asChild size="sm" variant="accent">
+            <Link href="/#scan">Free scan</Link>
+          </Button>
+        </div>
       </div>
     </header>
   );

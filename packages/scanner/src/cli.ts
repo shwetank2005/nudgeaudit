@@ -5,7 +5,9 @@ import { Command } from "commander";
 import { chromium } from "playwright";
 import { readStoreList, runBatch, storeDirName, writeReports } from "./batch.js";
 import { CHECK_BY_ID } from "./catalogue.js";
+import { AccountDb, deliverAudit, readTestLogin } from "./accounts.js";
 import { applyManualChecks, type ManualInput } from "./manual.js";
+import { reportId } from "./report.js";
 import { writeAuditFiles } from "./report.js";
 import { scanStore } from "./scan.js";
 import { startServer } from "./server.js";
@@ -137,7 +139,52 @@ program
       botInfoUrl: BOT_INFO_URL,
       reuseMs: Number(process.env.REUSE_HOURS ?? 24) * 3600_000,
       scanTimeoutMs: Number(process.env.SCAN_TIMEOUT_SEC ?? 150) * 1000,
+      siteUrl: process.env.SITE_URL ?? "http://localhost:3000",
     });
+  });
+
+const admin = program.command("admin").description("reviewer tools for paid audits (run on the server)");
+const accountDb = () => new AccountDb(join(resolve(process.env.DATA_DIR ?? "data"), "nudgeaudit.db"));
+
+admin
+  .command("audits")
+  .description("list audits")
+  .action(() => {
+    for (const a of accountDb().allAudits())
+      console.log(`${a.id}  ${a.status.padEnd(13)} ${a.host.padEnd(28)} ${a.email.padEnd(30)} questionnaire:${a.questionnaire_at ? "yes" : "no"} test-login:${a.test_login_enc ? "yes" : "no"}`);
+  });
+
+admin
+  .command("manual-json")
+  .argument("<auditId>")
+  .option("--reviewer <name>", "your name", "Reviewer")
+  .description("print the store's questionnaire as a manual-checks.json starting point")
+  .action((id: string, o: { reviewer: string }) => {
+    const a = accountDb().auditById(id);
+    if (!a?.questionnaire_json) throw new Error("No questionnaire for that audit yet.");
+    console.log(JSON.stringify({ reviewer: o.reviewer, questionnaire: JSON.parse(a.questionnaire_json), checks: {} }, null, 2));
+  });
+
+admin
+  .command("test-login")
+  .argument("<auditId>")
+  .description("show the store's test login (access is logged)")
+  .action((id: string) => {
+    const t = readTestLogin(accountDb(), id);
+    if (!t) throw new Error("No test login stored (or ACCOUNT_SECRET is not set).");
+    console.log(JSON.stringify(t, null, 2));
+  });
+
+admin
+  .command("deliver")
+  .argument("<auditId>")
+  .argument("<scanDir>", "folder with result.json, report.pdf, certificate.pdf, badge.svg")
+  .description("publish the files to the store's account and wipe its test login")
+  .action(async (id: string, dir: string) => {
+    const db = accountDb();
+    const r = JSON.parse(await readFile(join(resolve(dir), "result.json"), "utf8")) as ScanResult;
+    await deliverAudit(db, resolve(process.env.DATA_DIR ?? "data"), id, resolve(dir), reportId(r));
+    console.log(`Delivered ${id}; test login wiped.`);
   });
 
 program.parseAsync().catch((e) => {

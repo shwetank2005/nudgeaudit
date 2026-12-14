@@ -1,0 +1,29 @@
+/** Redeems an emailed sign-in link and sets the session cookie. */
+import { type NextRequest, NextResponse } from "next/server";
+import { clientIp, SCANNER_API_KEY, SCANNER_URL, SESSION_COOKIE } from "@/lib/scanner";
+
+export async function GET(req: NextRequest) {
+  const token = req.nextUrl.searchParams.get("token") ?? "";
+  const fail = (reason: string) => NextResponse.redirect(new URL(`/login?error=${reason}`, req.url));
+  if (!/^[\w-]{20,100}$/.test(token)) return fail("link");
+  const headers: Record<string, string> = { "x-api-key": SCANNER_API_KEY, "content-type": "application/json" };
+  const ip = clientIp(req);
+  if (ip) headers["x-client-ip"] = ip;
+  try {
+    const res = await fetch(`${SCANNER_URL}/api/account/verify`, { method: "POST", headers, body: JSON.stringify({ token }), cache: "no-store", signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) return fail("link");
+    const { session } = (await res.json()) as { session: string };
+    const out = NextResponse.redirect(new URL("/account", req.url));
+    out.cookies.set(SESSION_COOKIE, session, {
+      httpOnly: true,
+      secure: req.nextUrl.protocol === "https:",
+      sameSite: "lax",
+      path: "/",
+      maxAge: 30 * 24 * 3600,
+    });
+    out.headers.set("cache-control", "no-store");
+    return out;
+  } catch {
+    return fail("busy");
+  }
+}

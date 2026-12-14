@@ -2,8 +2,7 @@
  * Proxies /api/scans/* to the scanner service so its address and API key stay
  * on the server. Screenshots are streamed through the same route.
  */
-const SCANNER_URL = process.env.SCANNER_URL ?? "http://localhost:8787";
-const SCANNER_API_KEY = process.env.SCANNER_API_KEY ?? "";
+import { SCANNER_API_KEY, SCANNER_URL } from "@/lib/scanner";
 
 type Ctx = { params: Promise<{ path?: string[] }> };
 

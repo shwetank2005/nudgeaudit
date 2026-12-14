@@ -35,3 +35,21 @@ Signed by a director or the person responsible for the website.
 2. Write `manual-checks.json` (example: `packages/scanner/examples/manual-checks.example.json`).
 3. Run `pnpm --filter @nudgeaudit/scanner exec tsx src/cli.ts pdf <scan dir> --manual manual-checks.json`.
 4. The command prints any entries it ignored and why. Fix them and run it again until "not checked" is 0.
+
+## Store accounts
+
+Stores sign in at `/login` with an emailed one-time link (15 minutes), then:
+
+1. **Add the store and prove ownership.** Either the sign-in email is at the store's domain, or the store adds `<meta name="nudgeaudit-verify" content="…">` to its home page and presses "Check now". No audit can start before this.
+2. **Answer the questionnaire** (signed, with a confirmation box).
+3. **Share a test customer login**, only if they sell subscriptions, trials or auto-renewing plans. It is encrypted with `ACCOUNT_SECRET`, never sent back to the browser, every reviewer read is logged, and it is wiped on delivery (or when the store presses "Delete it now").
+4. **Download** the report, statement and badge once delivered.
+
+Reviewer commands (on the server, with `DATA_DIR` and `ACCOUNT_SECRET` set):
+
+- `admin audits`: list audits and what each is waiting on
+- `admin manual-json <auditId>`: questionnaire as a `manual-checks.json` starting point
+- `admin test-login <auditId>`: show the test login (logged)
+- `admin deliver <auditId> <scanDir>`: publish report.pdf, certificate.pdf, badge.svg to the store's account and wipe the test login
+
+Not built yet: payment (Razorpay) before an audit starts, and an email when an audit is delivered.

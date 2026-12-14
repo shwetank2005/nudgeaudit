@@ -1,0 +1,50 @@
+/**
+ * Proxies /api/account/* to the scanner service, passing the session cookie as
+ * x-session. The cookie is httpOnly, so page scripts never see the token.
+ */
+import { type NextRequest, NextResponse } from "next/server";
+import { clientIp, SCANNER_API_KEY, SCANNER_URL, SESSION_COOKIE } from "@/lib/scanner";
+
+type Ctx = { params: Promise<{ path?: string[] }> };
+
+async function forward(req: NextRequest, ctx: Ctx, method: "GET" | "POST" | "PUT" | "DELETE") {
+  const parts = (await ctx.params).path ?? [];
+  if (!parts.length || parts.length > 5 || parts.some((p) => !/^[\w.-]+$/.test(p))) return NextResponse.json({ error: "not found" }, { status: 404 });
+  // Sign-in links are redeemed by /auth/verify, never from the browser.
+  if (parts[0] === "verify") return NextResponse.json({ error: "not found" }, { status: 404 });
+  // Cross-site requests can't change anything: the browser always sends Origin on these methods.
+  if (method !== "GET") {
+    const origin = req.headers.get("origin");
+    if (!origin || new URL(origin).host !== req.nextUrl.host) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
+  const headers: Record<string, string> = { "x-api-key": SCANNER_API_KEY };
+  const session = req.cookies.get(SESSION_COOKIE)?.value;
+  if (session) headers["x-session"] = session;
+  const ip = clientIp(req);
+  if (ip) headers["x-client-ip"] = ip;
+  let body: string | undefined;
+  if (method === "POST" || method === "PUT") {
+    headers["content-type"] = "application/json";
+    body = await req.text();
+    if (body.length > 8192) return NextResponse.json({ error: "too large" }, { status: 413 });
+  }
+  let res: Response;
+  try {
+    res = await fetch(`${SCANNER_URL}/api/account/${parts.join("/")}`, { method, headers, body, cache: "no-store", signal: AbortSignal.timeout(20_000) });
+  } catch {
+    return NextResponse.json({ error: "Our server is busy. Please try again in a minute." }, { status: 503 });
+  }
+  const out = new Headers({ "cache-control": "no-store" });
+  for (const h of ["content-type", "content-disposition", "retry-after"]) {
+    const v = res.headers.get(h);
+    if (v) out.set(h, v);
+  }
+  const response = new NextResponse(res.body, { status: res.status, headers: out });
+  if (parts[0] === "logout" || res.status === 401) response.cookies.delete(SESSION_COOKIE);
+  return response;
+}
+
+export const GET = (req: NextRequest, ctx: Ctx) => forward(req, ctx, "GET");
+export const POST = (req: NextRequest, ctx: Ctx) => forward(req, ctx, "POST");
+export const PUT = (req: NextRequest, ctx: Ctx) => forward(req, ctx, "PUT");
+export const DELETE = (req: NextRequest, ctx: Ctx) => forward(req, ctx, "DELETE");

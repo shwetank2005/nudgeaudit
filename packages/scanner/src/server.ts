@@ -5,9 +5,11 @@ import cors from "@fastify/cors";
 import rateLimit from "@fastify/rate-limit";
 import Fastify from "fastify";
 import { chromium, type Browser } from "playwright";
+import { AccountDb, registerAccountRoutes } from "./accounts.js";
 import { CHECK_BY_ID } from "./catalogue.js";
 import { Store, type ScanRow } from "./db.js";
 import { isPublicHost, normalizeStoreUrl } from "./guard.js";
+import { createMailer } from "./mailer.js";
 import { scanStore } from "./scan.js";
 import type { ScanResult } from "./types.js";
 
@@ -25,6 +27,8 @@ export interface ServerOptions {
   /** Reuse a finished scan of the same store for this long. */
   reuseMs: number;
   scanTimeoutMs: number;
+  /** Public site address, used in sign-in links. */
+  siteUrl: string;
 }
 
 const FREE_FINDINGS = 3;
@@ -80,6 +84,16 @@ export async function startServer(opts: ServerOptions) {
   app.addHook("onRequest", async (req, reply) => {
     if (!opts.apiKey || req.url === "/healthz") return;
     if (req.headers["x-api-key"] !== opts.apiKey) return reply.code(401).send({ error: "unauthorized" });
+  });
+
+  // ---- Store accounts (paid audit) -------------------------------------------
+  registerAccountRoutes(app, {
+    db: new AccountDb(join(opts.dataDir, "nudgeaudit.db")),
+    dataDir: resolve(opts.dataDir),
+    siteUrl: opts.siteUrl,
+    mailer: createMailer((m) => app.log.info(m)),
+    clientIp,
+    log: (m) => app.log.warn(m),
   });
 
   // ---- Queue ----------------------------------------------------------------
