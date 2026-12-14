@@ -14,15 +14,15 @@ export type PatternInfo = { name: string; description: string; publicScan: "yes"
 /** The 13 patterns in Annexure 1 of the CCPA Guidelines for Prevention and Regulation of Dark Patterns, 2023. */
 export const PATTERNS: PatternInfo[] = [
   { name: "False urgency", description: "Countdown timers that reset, “23 people viewing”, “only 2 left” claims that are not true.", publicScan: "yes" },
-  { name: "Basket sneaking", description: "Insurance, donations, gift wrap or other items added to the cart without the buyer choosing them.", publicScan: "yes" },
+  { name: "Basket sneaking", description: "Insurance, donations, paid add-ons or a subscription added instead of a one-time purchase, without the buyer choosing them.", publicScan: "yes" },
   { name: "Confirm shaming", description: "Decline buttons such as “No thanks, I like paying full price”.", publicScan: "yes" },
-  { name: "Forced action", description: "Making visitors sign up or share a phone number before they can browse or see prices.", publicScan: "yes" },
-  { name: "Subscription trap", description: "Subscriptions selected by default, or hard to cancel.", publicScan: "partial", note: "Cancellation sits behind a login" },
-  { name: "Interface interference", description: "Pre-ticked consent boxes and pop-ups that are hard to close.", publicScan: "yes" },
+  { name: "Forced action", description: "Making visitors sign up, share a phone number or download an app before they can browse, see prices or buy.", publicScan: "yes" },
+  { name: "Subscription trap", description: "Cancellation that is hard or hidden, or card details demanded for a free trial.", publicScan: "paid", note: "Cancellation sits behind a login; checked in the paid audit with your help" },
+  { name: "Interface interference", description: "Pop-ups with tiny or missing close buttons, faint “No” options and pre-ticked consent boxes.", publicScan: "partial", note: "Faint “No” buttons are checked in the paid audit" },
   { name: "Bait and switch", description: "Advertising one product or price and delivering another.", publicScan: "paid", note: "Checked in the paid audit" },
   { name: "Drip pricing", description: "Platform, convenience or handling fees that appear only in the cart or at checkout.", publicScan: "yes" },
   { name: "Disguised advertisement", description: "Sponsored content made to look like organic listings or reviews.", publicScan: "yes" },
-  { name: "Nagging", description: "Pop-ups that come back after the visitor has closed them.", publicScan: "yes" },
+  { name: "Nagging", description: "Pop-ups that come back after being closed, and notification or app-download prompts on arrival.", publicScan: "yes" },
   { name: "Trick question", description: "Double negatives and confusing wording on consent boxes.", publicScan: "yes" },
   { name: "SaaS billing", description: "Trials that silently convert to paid plans, and silent renewals.", publicScan: "no", note: "Needs account access" },
   { name: "Rogue malware", description: "Fake virus alerts and forced downloads.", publicScan: "partial", note: "Fake alerts only" },
@@ -32,6 +32,7 @@ export const DUTIES = [
   { name: "30-day prior price", description: "Struck-through “was” prices must match the lowest price of the last 30 days." },
   { name: "Grievance officer", description: "Name and contact details of a grievance officer, visible on the site." },
   { name: "Country of origin", description: "Stated on every product page, with importer details for imported goods." },
+  { name: "Business details", description: "Legal name, address and customer-care contact shown on the site." },
 ];
 
 export const PLANS = [

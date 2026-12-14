@@ -174,7 +174,7 @@ function Patterns() {
     <Section
       id="patterns"
       eyebrow="What we check"
-      title="All 13 dark patterns, plus three more 1 January duties"
+      title="All 13 dark patterns, plus four more 1 January duties"
       intro="We tell you plainly what a scan from outside your store can and can't see, so your certificate never claims more than was tested."
       className="bg-muted"
     >
@@ -194,7 +194,7 @@ function Patterns() {
         ))}
       </div>
       <h3 className="mt-14 text-lg font-semibold">Other duties under the 2026 amendment</h3>
-      <div className="mt-4 grid gap-4 md:grid-cols-3">
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {DUTIES.map((d) => (
           <div key={d.name} className="rounded-xl border border-dashed border-border bg-white p-5">
             <p className="font-semibold">{d.name}</p>
@@ -210,7 +210,7 @@ function Comparison() {
   const rows: [string, string, string][] = [
     ["How it checks", "Store answers yes/no questions", "Bot walks the real home, product and cart pages on desktop and mobile"],
     ["Evidence", "None", "Dated screenshots for each finding, mapped to the 13 patterns"],
-    ["Other 1 January duties", "Partial", "30-day prior price, grievance officer, country of origin"],
+    ["Other 1 January duties", "Partial", "30-day prior price, grievance officer, country of origin, business details"],
     ["Platforms", "Usually Shopify only", "Any site: Shopify, WooCommerce, custom builds, third-party checkouts"],
     ["Certificate", "Generic badge", "Public page stating audit date, scope, method and limits"],
     ["After the fix", "Nothing", "Re-scan confirms the fix"],
@@ -257,7 +257,7 @@ function SampleReport() {
       id="sample"
       eyebrow="Sample report"
       title="What you hand to your lawyer, your board or a marketplace"
-      intro="A cover page with your score, a 16-row check table, and one page per finding with the marked-up screenshot, the rule it touches, and how to fix it."
+      intro="A cover page with your score, a 17-row check table, and one page per finding with the marked-up screenshot, the rule it touches, and how to fix it."
       className="bg-muted"
     >
       <div className="grid items-start gap-8 md:grid-cols-2">

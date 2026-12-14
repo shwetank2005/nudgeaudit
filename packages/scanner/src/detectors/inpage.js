@@ -325,6 +325,23 @@
   }
   out.links = Array.from(linkSet);
 
+  // ---- Forced action in page text (prices or buying gated behind sign-up or an app) ----
+  var RE_FORCED_TEXT = /\b((log ?in|login|sign ?in|sign ?up|register)\s+to\s+(see|view|unlock)\s+(the\s+)?(price|prices|offer)|(only|exclusively)\s+(available\s+)?on\s+(our|the)\s+app|download\s+(the|our)\s+app\s+to\s+(buy|order|purchase|continue))\b/i;
+  out.forcedText = [];
+  for (var ft = 0; ft < blocks.length && out.forcedText.length < 2; ft++) {
+    if (RE_FORCED_TEXT.test(blocks[ft].text)) push(out.forcedText, blocks[ft].el, blocks[ft].text);
+  }
+
+  // ---- Notification permission requested without a click (counted by an init script) ----
+  out.notificationRequests = window.__naNotificationRequests || 0;
+
+  // ---- Rule 4(2) entity details: legal name, address, customer care ----
+  out.entity = {
+    legalName: /\b(private limited|pvt\.?\s*ltd|limited\b|ltd\.?\b|llp\b|opc\b)/i.test(bodyText),
+    address: /\b[1-9]\d{2}\s?\d{3}\b/.test(bodyText) && /\b(india|road|rd\.?|street|nagar|sector|floor|plot|marg|lane|colony|layout)\b/i.test(bodyText),
+    contact: /(\+91[\s-]?)?\b[6-9]\d{4}[\s-]?\d{5}\b|\b1800[\s-]?\d{3}[\s-]?\d{4}\b|[\w.+-]+@[\w-]+\.[\w.]+/.test(bodyText),
+  };
+
   // Links to a sibling subdomain (brand.in -> shop.brand.in). Some brands keep a
   // landing page on the bare domain and the actual store on a subdomain.
   var baseHost = location.hostname.replace(/^www\./, "");

@@ -28,24 +28,31 @@ const PAGE_NAME: Record<PageKind, string> = {
   cart: "cart",
 };
 
-const ADDON = /\b(insurance|protect(ion)?|donat(e|ion)|tip\b|gift ?wrap|warranty|priority (processing|dispatch|shipping)|express (delivery|shipping)|shipping protection|carbon|green ?shipping|plant a tree|add[- ]on|extended)\b/i;
+const ADDON = /\b(insurance|protect(ion)?|donat(e|ion)|tip\b|warranty|priority (processing|dispatch|shipping)|express (delivery|shipping)|shipping protection|carbon|green ?shipping|plant a tree|add[- ]on|extended)\b/i;
 const MARKETING = /\b(newsletter|offers?|marketing|promotion(al)?|whatsapp|sms|updates|subscribe to (our )?(emails?|news)|email me|text me|notify me|exclusive deals|communications?)\b/i;
 const SUBSCRIPTION = /\b(subscribe (and|&) save|subscription|deliver(ed)? every|auto[- ]?(renew|ship|replenish)|repeat (order|delivery)|every \d+ (days|weeks|months))\b/i;
 const BENIGN = /\b(remember me|keep me (signed|logged) in|same as (shipping|billing)|use (this|my) address|default address|save (this )?(address|information) for next time|one[- ]time purchase|buy once)\b/i;
 const TERMS = /\b(agree|accept)\b.*\b(terms|conditions|privacy|policy)\b/i;
 
-export type PreCheckedClass = "addon" | "marketing" | "subscription" | "terms" | "benign" | "other";
+// Gift wrap is named in the Guidelines' carve-out for disclosed fees, so a pre-ticked one is only "review".
+const GIFT_WRAP = /\bgift ?(wrap|wrapping|box|message)\b/i;
+
+export type PreCheckedClass = "addon" | "giftwrap" | "marketing" | "subscription" | "terms" | "benign" | "other";
 
 export function classifyPreChecked(label: string): PreCheckedClass {
   if (BENIGN.test(label)) return "benign";
   if (SUBSCRIPTION.test(label)) return "subscription";
   if (ADDON.test(label)) return "addon";
+  if (GIFT_WRAP.test(label)) return "giftwrap";
   if (MARKETING.test(label)) return "marketing";
   if (TERMS.test(label)) return "terms";
   return "other";
 }
 
-const FORCED = /\b(sign ?up|log ?in|login|register|create an account|enter (your )?(mobile|phone|whatsapp|email)|verify (your )?(mobile|phone|number))\b[^.]{0,60}\b(to (continue|view|see|unlock|shop|browse|access|proceed)|before you (shop|continue|browse))\b/i;
+const FORCED = /\b(sign ?up|log ?in|login|sign in|register|create an account|download (the|our) app|install (the|our) app|enter (your )?(mobile|phone|whatsapp|email)|verify (your )?(mobile|phone|number))\b[^.]{0,60}\b(to (continue|view|see|unlock|shop|browse|access|proceed|buy|order|purchase)|before you (shop|continue|browse|buy))\b/i;
+
+/** Page text (not a pop-up) that gates prices or buying behind sign-up or an app. */
+export const FORCED_TEXT = /\b((log ?in|login|sign ?in|sign ?up|register)\s+to\s+(see|view|unlock)\s+(the\s+)?(price|prices|offer)|(only|exclusively)\s+(available\s+)?on\s+(our|the)\s+app|download\s+(the|our)\s+app\s+to\s+(buy|order|purchase|continue))\b/i;
 const MARKETING_POPUP = /\b(\d+\s?% off|discount|coupon|code|offer|unlock|sign ?up|subscribe|join|newsletter|first order|spin|win)\b/i;
 
 function cap(s: string, n = 140): string {
@@ -134,22 +141,33 @@ export function findingsFromSignals(
         confidence: 0.85,
         mark: p.mark,
       });
-    } else if (cls === "subscription") {
+    } else if (cls === "giftwrap") {
       out.push({
-        check: "subscription_trap",
+        check: "basket_sneaking",
+        severity: "review",
+        title: `Gift wrap is pre-selected on the ${where}; confirm it is free or clearly opt-in`,
+        evidence: cap(p.text),
+        confidence: 0.5,
+        mark: p.mark,
+      });
+    } else if (cls === "subscription") {
+      // Annexure 1, basket sneaking, illustration (b): a subscription added to a one-time purchase.
+      out.push({
+        check: "basket_sneaking",
         severity: p.inputType === "radio" ? "review" : "fix",
-        title: `A subscription is selected by default on the ${where}`,
+        title: `A subscription is selected by default instead of a one-time purchase on the ${where}`,
         evidence: cap(p.text),
         confidence: 0.7,
         mark: p.mark,
       });
     } else if (cls === "marketing") {
+      // Not an Annexure 1 illustration; reported as review under interface interference.
       out.push({
         check: "interface_interference",
-        severity: "fix",
+        severity: "review",
         title: `A marketing consent box is pre-ticked on the ${where}`,
         evidence: cap(p.text),
-        confidence: 0.8,
+        confidence: 0.6,
         mark: p.mark,
       });
     } else if (cls === "terms") {
@@ -171,6 +189,28 @@ export function findingsFromSignals(
         mark: p.mark,
       });
     }
+  }
+
+  for (const f of sig.forcedText ?? []) {
+    out.push({
+      check: "forced_action",
+      severity: "review",
+      title: `The ${where} asks visitors to sign up or use the app before they can see prices or buy`,
+      evidence: cap(f.text),
+      confidence: 0.6,
+      mark: f.mark,
+    });
+  }
+
+  if ((sig.notificationRequests ?? 0) > 0) {
+    // Annexure 1, nagging: repeated requests for notification permission.
+    out.push({
+      check: "nagging",
+      severity: "review",
+      title: `The ${where} asks for notification permission as soon as it loads`,
+      evidence: `Notification permission requested ${sig.notificationRequests} time(s) without any click`,
+      confidence: 0.5,
+    });
   }
 
   for (const t of sig.trickQuestions) {
@@ -295,11 +335,13 @@ export interface Coverage {
   pages: Set<PageKind>;
   grievanceFound: boolean;
   countryOfOriginFound: boolean;
+  /** Rule 4(2): legal name, geographic address and customer-care contact. */
+  entity: { legalName: boolean; address: boolean; contact: boolean };
   addedToCart: boolean;
   modalsSeen: number;
 }
 
-/** Turns findings plus what we managed to visit into the 16-row check table. */
+/** Turns findings plus what we managed to visit into the check table (13 patterns + 4 duties). */
 export function buildChecks(findings: Finding[], cov: Coverage): CheckResult[] {
   return CATALOGUE.map((info) => {
     const mine = findings.filter((f) => f.check === info.id);
@@ -322,9 +364,13 @@ export function buildChecks(findings: Finding[], cov: Coverage): CheckResult[] {
           ? pass("Checked the cart after adding one item.")
           : notChecked("The cart was not reached in this scan.");
       case "subscription_trap":
-        return cov.pages.has("product")
-          ? pass("No subscription selected by default. Cancellation flows are behind a login and not checked.")
-          : notChecked("No product page was reached.");
+        return notChecked(info.publicScanLimit ?? "Cancellation flows sit behind a login.");
+      case "entity_details": {
+        const missing = [!cov.entity.legalName && "legal name", !cov.entity.address && "postal address", !cov.entity.contact && "customer-care contact"].filter(Boolean);
+        return missing.length
+          ? { check: info.id, name: info.name, status: "review", note: `Could not find the ${missing.join(", ")} on the pages we visited.`, findingIds: [] }
+          : pass("Legal name, address and customer-care contact found.");
+      }
       case "nagging":
         return cov.modalsSeen > 0 ? pass("Pop-ups did not return after being closed.") : pass("No repeated pop-ups seen.");
       case "grievance_officer":

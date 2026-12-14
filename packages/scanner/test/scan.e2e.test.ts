@@ -50,6 +50,10 @@ describe("scanStore on a fixture store with known dark patterns", () => {
     expect(status("grievance_officer")).toBe("fix");
     expect(status("country_of_origin")).toBe("review");
     expect(status("bait_and_switch")).toBe("not_checked");
+    expect(status("subscription_trap")).toBe("not_checked");
+    expect(status("forced_action")).toBe("review"); // "Login to see prices"
+    expect(status("nagging")).toBe("review"); // notification prompt on load
+    expect(status("entity_details")).toBe("review"); // fixture has no legal name or address
     expect(r.score).toBeLessThan(50);
     expect(r.band).toBe("high_risk");
   });

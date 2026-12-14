@@ -20,7 +20,7 @@ export type PatternId =
   | "rogue_malware";
 
 /** Other duties under the E-Commerce Amendment Rules 2026 that we can check from public pages. */
-export type DutyId = "prior_price" | "grievance_officer" | "country_of_origin";
+export type DutyId = "prior_price" | "grievance_officer" | "country_of_origin" | "entity_details";
 
 export type CheckId = PatternId | DutyId;
 

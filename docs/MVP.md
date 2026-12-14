@@ -4,7 +4,7 @@
 
 | Piece | Where | Status |
 | --- | --- | --- |
-| Scanner engine (crawl, 16 checks, screenshots, score) | `packages/scanner/src/scan.ts`, `analyze.ts`, `detectors/inpage.js` | Done, tested on a fixture store |
+| Scanner engine (crawl, 17 checks, screenshots, score) | `packages/scanner/src/scan.ts`, `analyze.ts`, `detectors/inpage.js` | Done, tested on a fixture store |
 | Overnight batch for the 300-store outreach | `packages/scanner/src/batch.ts` (`pnpm batch`) | Done |
 | Free-scan API (queue, SQLite, email gate, screenshots) | `packages/scanner/src/server.ts` (`pnpm scanner:serve`) | Done |
 | Landing page + free-scan page | `apps/web` (Next.js 16, Tailwind 4, shadcn-style components) | Done |
@@ -16,7 +16,7 @@
 1. Normalise the URL, refuse private/internal addresses (SSRF guard), read robots.txt for `NudgeAuditBot`.
 2. Desktop context: home → collection → product → add one item → cart. Mobile (iPhone 13) context repeats home → product → cart in a fresh session.
 3. On each page an in-page script (`detectors/inpage.js`) collects signals: urgency and viewer-count copy, countdowns, low-stock text, confirm-shaming buttons, pre-ticked checkboxes, double-negative labels, large pop-ups and their close buttons, struck-through prices, fee lines, sponsored labels, fake-alert text, grievance and country-of-origin text.
-4. `analyze.ts` turns signals into findings (`fix` = strong signal, `review` = needs a human) and a 16-row check table: the 13 patterns plus prior price, grievance officer and country of origin.
+4. `analyze.ts` turns signals into findings (`fix` = strong signal, `review` = needs a human) and a 17-row check table: the 13 patterns plus prior price, grievance officer, country of origin and business details. Each check is mapped to its legal source in `docs/legal-mapping.md`.
 5. Cross-page checks: a countdown is re-read after 2.5 s (ticking or not) and compared across a fresh visitor session (resets = fake deadline, `fix`); cart fee lines not mentioned on the product page = drip pricing; on Shopify, `/cart.js` items other than the one we added = basket sneaking; a closed marketing pop-up that comes back = nagging.
 6. Each finding gets a cropped JPEG with the element outlined. Score = 100 − 15 per `fix` check − 5 per `review` check.
 

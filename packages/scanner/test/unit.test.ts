@@ -30,6 +30,7 @@ describe("pre-ticked boxes", () => {
     expect(classifyPreChecked("Donate ₹10 to plant a tree")).toBe("addon");
     expect(classifyPreChecked("Send me offers on WhatsApp")).toBe("marketing");
     expect(classifyPreChecked("Subscribe & save 10%, delivered every 30 days")).toBe("subscription");
+    expect(classifyPreChecked("Add gift wrap")).toBe("giftwrap");
     expect(classifyPreChecked("Remember me")).toBe("benign");
     expect(classifyPreChecked("One-time purchase")).toBe("benign");
     expect(classifyPreChecked("I agree to the terms and conditions")).toBe("terms");
@@ -59,9 +60,9 @@ describe("guard", () => {
 
 describe("scoring", () => {
   it("scores and bands", () => {
-    const checks = buildChecks([], { pages: new Set(["home", "product", "cart"]), grievanceFound: true, countryOfOriginFound: true, addedToCart: true, modalsSeen: 0 });
+    const checks = buildChecks([], { pages: new Set(["home", "product", "cart"]), grievanceFound: true, countryOfOriginFound: true, entity: { legalName: true, address: true, contact: true }, addedToCart: true, modalsSeen: 0 });
     const s = scoreChecks(checks);
-    expect(s.counts.not_checked).toBe(2); // bait and switch, SaaS billing
+    expect(s.counts.not_checked).toBe(3); // bait and switch, subscription trap, SaaS billing
     expect(s.score).toBe(100);
     expect(s.band).toBe("low_risk");
   });

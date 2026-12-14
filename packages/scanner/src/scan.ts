@@ -57,6 +57,7 @@ class StoreScan {
   private platform: ScanResult["platform"] = "unknown";
   private grievanceFound = false;
   private countryOfOriginFound = false;
+  private entity = { legalName: false, address: false, contact: false };
   private addedToCart = false;
   private modalsSeen = 0;
   private productUrl: string | null = null;
@@ -107,6 +108,7 @@ class StoreScan {
       pages: visited,
       grievanceFound: this.grievanceFound,
       countryOfOriginFound: this.countryOfOriginFound,
+      entity: this.entity,
       addedToCart: this.addedToCart,
       modalsSeen: this.modalsSeen,
     });
@@ -146,6 +148,17 @@ class StoreScan {
       acceptDownloads: false,
     });
     ctx.setDefaultTimeout(15_000);
+    // Count notification-permission prompts the page fires on its own (nagging). Always answer "default".
+    await ctx.addInitScript(() => {
+      const w = window as unknown as { __naNotificationRequests?: number; Notification?: { requestPermission?: unknown } };
+      w.__naNotificationRequests = 0;
+      if (w.Notification) {
+        w.Notification.requestPermission = () => {
+          w.__naNotificationRequests = (w.__naNotificationRequests ?? 0) + 1;
+          return Promise.resolve("default");
+        };
+      }
+    });
     await ctx.route("**/*", async (route) => {
       const req = route.request();
       const u = req.url();
@@ -330,6 +343,11 @@ class StoreScan {
     extra?: (sig: Signals) => Promise<DraftFinding[]>,
   ): Promise<Signals> {
     const sig = await collectSignals(page, kind);
+    if (sig.entity) {
+      this.entity.legalName ||= sig.entity.legalName;
+      this.entity.address ||= sig.entity.address;
+      this.entity.contact ||= sig.entity.contact;
+    }
     if (sig.grievance.found) this.grievanceFound = true;
 
     // Re-read timers to see which ones tick.

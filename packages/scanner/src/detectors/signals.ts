@@ -32,6 +32,9 @@ export interface Signals {
   malware: Marked[];
   grievance: { found: boolean; text: string | null; href: string | null };
   countryOfOrigin: { found: boolean; text: string | null };
+  forcedText?: Marked[];
+  notificationRequests?: number;
+  entity?: { legalName: boolean; address: boolean; contact: boolean };
   links: string[];
   /** Origins on a subdomain of this host, e.g. https://shop.brand.in/ linked from brand.in. */
   siblingLinks: string[];

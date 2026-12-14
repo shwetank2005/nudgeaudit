@@ -3,7 +3,7 @@
 Dark-pattern self-audit for Indian D2C and e-commerce stores, ahead of the yearly self-audit duty in the Consumer Protection (E-Commerce) Amendment Rules 2026 (in force 1 January 2027).
 
 ```
-packages/scanner   Playwright crawler, 16 checks, batch runner, free-scan API (Node 22, TypeScript)
+packages/scanner   Playwright crawler, 17 checks (13 patterns + 4 duties; see docs/legal-mapping.md), batch runner, free-scan API (Node 22, TypeScript)
 apps/web           Landing page and free-scan UI (Next.js 16, Tailwind 4, shadcn/ui)
 deploy/            systemd unit, env template and Caddyfile for the scanner VPS
 docs/MVP.md        What the MVP does, how a scan works, how to run the 300-store batch
