@@ -1,0 +1,303 @@
+// Runs inside the store's page via page.evaluate(). Plain JS on purpose: it is
+// shipped to the browser as source text, so it must not depend on any helper
+// a TypeScript or bundler transform might inject.
+//
+// Input:  { prefix: string, pageKind: string }
+// Output: Signals (see signals.ts for the TypeScript shape).
+//
+// It only reads the page and adds `data-na-mark` attributes so the Node side
+// can find elements again for screenshots. It never clicks or submits.
+(function collectSignals(opts) {
+  "use strict";
+  var prefix = opts.prefix;
+  var seq = 0;
+  var vw = window.innerWidth;
+  var vh = window.innerHeight;
+
+  function mark(el) {
+    var existing = el.getAttribute("data-na-mark");
+    if (existing) return existing;
+    var id = prefix + "-" + seq++;
+    el.setAttribute("data-na-mark", id);
+    return id;
+  }
+
+  function norm(s) {
+    return (s || "").replace(/\s+/g, " ").trim();
+  }
+
+  function isVisible(el) {
+    if (!el || !el.getBoundingClientRect) return false;
+    var r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return false;
+    var st = getComputedStyle(el);
+    if (st.display === "none" || st.visibility === "hidden" || parseFloat(st.opacity) < 0.1) return false;
+    // Walk up for opacity/visibility tricks.
+    var p = el.parentElement;
+    var depth = 0;
+    while (p && depth < 12) {
+      var ps = getComputedStyle(p);
+      if (ps.display === "none" || ps.visibility === "hidden" || parseFloat(ps.opacity) < 0.1) return false;
+      p = p.parentElement;
+      depth++;
+    }
+    return true;
+  }
+
+  // ---- Text blocks -------------------------------------------------------
+  // Group visible text by the nearest element whose text is short enough to
+  // be one "message", so a match points at a small, screenshot-able element.
+  var blocks = [];
+  var seen = new Set();
+  var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  var node;
+  var count = 0;
+  while ((node = walker.nextNode()) && count < 20000) {
+    count++;
+    if (!node.nodeValue || !node.nodeValue.trim()) continue;
+    var el = node.parentElement;
+    if (!el || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|SVG)$/i.test(el.tagName)) continue;
+    // Climb to a block of at most ~160 chars.
+    var target = el;
+    for (var i = 0; i < 4; i++) {
+      var parent = target.parentElement;
+      if (!parent || parent === document.body) break;
+      var pt = norm(parent.innerText);
+      if (pt.length > 160) break;
+      target = parent;
+    }
+    if (seen.has(target)) continue;
+    seen.add(target);
+    var text = norm(target.innerText);
+    if (!text || text.length > 400) continue;
+    if (!isVisible(target)) continue;
+    blocks.push({ el: target, text: text });
+  }
+
+  var out = {
+    url: location.href,
+    title: document.title,
+    platform: detectPlatform(),
+    urgency: [],
+    timers: [],
+    scarcity: [],
+    confirmShaming: [],
+    preChecked: [],
+    trickQuestions: [],
+    modals: [],
+    struckPrices: [],
+    fees: [],
+    sponsored: [],
+    malware: [],
+    grievance: { found: false, text: null, href: null },
+    countryOfOrigin: { found: false, text: null },
+    links: [],
+    bodyTextSample: norm(document.body.innerText).slice(0, 30000),
+  };
+
+  function detectPlatform() {
+    if (window.Shopify || document.querySelector('link[href*="cdn.shopify.com"], script[src*="cdn.shopify.com"]')) return "shopify";
+    if (document.querySelector('link[href*="wp-content/plugins/woocommerce"], body.woocommerce, body.woocommerce-page')) return "woocommerce";
+    var gen = document.querySelector('meta[name="generator"]');
+    if (gen && /woocommerce/i.test(gen.content)) return "woocommerce";
+    return "unknown";
+  }
+
+  function push(list, el, text, extra) {
+    var item = { mark: mark(el), text: text.slice(0, 220) };
+    if (extra) for (var k in extra) item[k] = extra[k];
+    list.push(item);
+  }
+
+  // ---- Urgency, scarcity, timers, fees, malware --------------------------
+  var RE_VIEWERS = /\b\d[\d,]*\+?\s+(people|persons|customers|shoppers|others|users|visitors)\s+(are\s+)?(currently\s+)?(viewing|looking at|watching|checking out|have this in their (cart|bag))/i;
+  var RE_RECENT_SALES = /\b\d[\d,]*\+?\s+(people\s+|customers\s+)?(have\s+)?(bought|purchased|sold|ordered)\b[^.]{0,30}\b(in|within)\s+(the\s+)?(last|past)\s+\d+\s*(hours?|hrs?|minutes?|mins?|days?)/i;
+  var RE_SOLD_RECENT = /\b(sold|bought|purchased)\s+\d[\d,]*\+?\s+(times\s+)?(in|within)\s+(the\s+)?(last|past)\s+\d+\s*(hours?|hrs?|minutes?|mins?)/i;
+  var RE_HURRY = /\b(hurry(\s+up)?|selling fast|selling out fast|going fast|almost gone|almost sold out|limited time (only|offer)|don'?t miss out|last chance|offer ends (soon|tonight|today))\b/i;
+  var RE_ENDS_IN = /\b(ends|expires|ending|closes|sale ends|offer ends|deal ends)\s+in\b/i;
+  var RE_CLOCK = /\b(\d{1,2})\s*(?::|h\b|hrs?\b|hours?\b)\s*(\d{1,2})\s*(?::|m\b|mins?\b|minutes?\b)\s*(\d{1,2})\s*(s|secs?|seconds?)?\b/i;
+  var RE_DAYS = /\b\d{1,2}\s*(d|days?)\b\s*:?\s*\d{1,2}\s*(h|hrs?|hours?)\b/i;
+  var RE_SCARCITY = /\b(only\s+\d+\s+(left|remaining|in stock|pieces?\s+left|units?\s+left|items?\s+left)|(very\s+)?few\s+(items?|pieces|units)?\s*left|low\s+(in\s+)?stock|limited\s+stock|last\s+\d+\s+(pieces|units|items)|almost\s+sold\s+out)\b/i;
+  var RE_FEE = /\b(platform|convenience|handling|packaging|processing|service|payment|gateway|cod|cash on delivery|small cart|surge|order processing)\s+(fee|fees|charge|charges)\b/i;
+  var RE_MALWARE = /\b(your (device|phone|computer|system) (is|has been|may be) (infected|at risk|compromised)|virus(es)? (detected|found))\b/i;
+
+  for (var b = 0; b < blocks.length; b++) {
+    var blk = blocks[b];
+    var t = blk.text;
+    if (RE_VIEWERS.test(t) || RE_RECENT_SALES.test(t) || RE_SOLD_RECENT.test(t)) push(out.urgency, blk.el, t, { kind: "social_proof_counter" });
+    else if (RE_HURRY.test(t)) push(out.urgency, blk.el, t, { kind: "hurry_copy" });
+    if (RE_CLOCK.test(t) || RE_DAYS.test(t) || (RE_ENDS_IN.test(t) && /\d/.test(t))) push(out.timers, blk.el, t);
+    if (RE_SCARCITY.test(t)) push(out.scarcity, blk.el, t);
+    if (RE_FEE.test(t) && t.length < 200) push(out.fees, blk.el, t);
+    if (RE_MALWARE.test(t)) push(out.malware, blk.el, t);
+  }
+
+  // Timers built from separate digit boxes rarely match as text; catch them by class/id.
+  var timerEls = document.querySelectorAll('[class*="countdown" i], [id*="countdown" i], [class*="timer" i]:not(body):not(html), [data-countdown]');
+  for (var te = 0; te < timerEls.length && te < 10; te++) {
+    var tel = timerEls[te];
+    var ttxt = norm(tel.innerText);
+    if (!ttxt || ttxt.length > 160 || !/\d/.test(ttxt) || !isVisible(tel)) continue;
+    if (out.timers.some(function (x) { return x.mark === tel.getAttribute("data-na-mark"); })) continue;
+    push(out.timers, tel, ttxt);
+  }
+
+  // ---- Buttons and links: confirm shaming --------------------------------
+  var RE_SHAME = [
+    /^no,?\s*(thanks|thank you),?\s*i\b/i,
+    /\bi\s*(don'?t|do not)\s+(want|like|need|care)\b/i,
+    /\bi('?d| would)?\s*(rather|prefer|like to)\s*(pay|paying)\s*(full|more)/i,
+    /\bi('?ll| will)\s+pay\s+(full|more)/i,
+    /\b(no|nah),?\s*i\s+(hate|don'?t like)\s+(saving|discounts|deals|money)/i,
+    /\bnot interested in (saving|discounts|deals|free)/i,
+    /\bi('?m| am)\s+(ok|okay|fine)\s+(with\s+)?(paying|missing out)/i,
+    /\b(no|nope),?\s*i\s+(like|love|enjoy)\s+paying/i,
+  ];
+  var clickables = document.querySelectorAll('button, a, [role="button"], input[type="button"], input[type="submit"]');
+  for (var c = 0; c < clickables.length && c < 3000; c++) {
+    var ce = clickables[c];
+    var ct = norm(ce.innerText || ce.value || ce.getAttribute("aria-label"));
+    if (!ct || ct.length > 120) continue;
+    for (var r = 0; r < RE_SHAME.length; r++) {
+      if (RE_SHAME[r].test(ct)) {
+        if (isVisible(ce)) push(out.confirmShaming, ce, ct);
+        break;
+      }
+    }
+  }
+
+  // ---- Checkboxes and radios ---------------------------------------------
+  function labelFor(input) {
+    var txt = "";
+    if (input.id) {
+      var l = document.querySelector('label[for="' + CSS.escape(input.id) + '"]');
+      if (l) txt = l.innerText;
+    }
+    if (!txt) {
+      var cl = input.closest("label");
+      if (cl) txt = cl.innerText;
+    }
+    if (!txt) txt = input.getAttribute("aria-label") || "";
+    if (!txt && input.parentElement) txt = input.parentElement.innerText;
+    return norm(txt).slice(0, 220);
+  }
+  function visibleProxy(input) {
+    // Custom-styled boxes hide the real input; use its label or parent for screenshots.
+    if (isVisible(input)) return input;
+    var l = input.id && document.querySelector('label[for="' + CSS.escape(input.id) + '"]');
+    if (l && isVisible(l)) return l;
+    var cl = input.closest("label");
+    if (cl && isVisible(cl)) return cl;
+    if (input.parentElement && isVisible(input.parentElement)) return input.parentElement;
+    return null;
+  }
+
+  var inputs = document.querySelectorAll('input[type="checkbox"], input[type="radio"], [role="checkbox"], [role="switch"]');
+  for (var n = 0; n < inputs.length && n < 500; n++) {
+    var inp = inputs[n];
+    var isRole = !(inp instanceof HTMLInputElement);
+    var checked = isRole ? inp.getAttribute("aria-checked") === "true" : inp.checked;
+    var label = labelFor(inp);
+    var proxy = visibleProxy(inp);
+    if (!proxy) continue;
+    var type = isRole ? "checkbox" : inp.type;
+    var negations = (label.match(/\b(not|don'?t|do not|no|never|uncheck|untick|opt out|unsubscribe)\b/gi) || []).length;
+    if (type === "checkbox" && negations >= 2) push(out.trickQuestions, proxy, label);
+    if (!checked || !label) continue;
+    push(out.preChecked, proxy, label, { inputType: type });
+  }
+
+  // ---- Modals and pop-ups ------------------------------------------------
+  var RE_CLOSE = /^(×|✕|✖|x|close|close dialog|close popup|close modal|dismiss|no thanks|not now|maybe later|later|skip|cancel)$/i;
+  var candidates = document.querySelectorAll('body *');
+  var modalEls = [];
+  for (var m = 0; m < candidates.length && m < 15000; m++) {
+    var me = candidates[m];
+    var role = me.getAttribute("role");
+    var ariaModal = me.getAttribute("aria-modal") === "true";
+    var ms = getComputedStyle(me);
+    if (!(ms.position === "fixed" || role === "dialog" || role === "alertdialog" || ariaModal)) continue;
+    if (!isVisible(me)) continue;
+    var mr = me.getBoundingClientRect();
+    var area = (Math.min(mr.right, vw) - Math.max(mr.left, 0)) * (Math.min(mr.bottom, vh) - Math.max(mr.top, 0));
+    if (area < vw * vh * 0.2) continue; // headers, chat bubbles, sticky bars
+    var mtext = norm(me.innerText);
+    if (mtext.length < 8) continue; // empty overlays/backdrops
+    // Skip elements nested inside an already-found modal.
+    if (modalEls.some(function (x) { return x.contains(me); })) continue;
+    modalEls.push(me);
+  }
+  for (var k = 0; k < modalEls.length && k < 5; k++) {
+    var md = modalEls[k];
+    var closeEl = null;
+    var closeSize = null;
+    var ctrls = md.querySelectorAll('button, a, [role="button"], [aria-label], [class*="close" i]');
+    for (var q = 0; q < ctrls.length; q++) {
+      var ctl = ctrls[q];
+      var lab = norm(ctl.getAttribute("aria-label") || ctl.getAttribute("title") || ctl.innerText || "");
+      var cls = (typeof ctl.className === "string" ? ctl.className : "") + " " + (ctl.id || "");
+      if (RE_CLOSE.test(lab) || /close|dismiss/i.test(cls) || /close|dismiss/i.test(lab)) {
+        if (!isVisible(ctl)) continue;
+        var cr = ctl.getBoundingClientRect();
+        closeEl = ctl;
+        closeSize = { w: Math.round(cr.width), h: Math.round(cr.height) };
+        break;
+      }
+    }
+    var hasPhoneOrEmail = !!md.querySelector('input[type="tel"], input[type="email"], input[name*="phone" i], input[name*="mobile" i], input[name*="email" i]');
+    out.modals.push({
+      mark: mark(md),
+      text: norm(md.innerText).slice(0, 300),
+      closeMark: closeEl ? mark(closeEl) : null,
+      closeSize: closeSize,
+      asksContact: hasPhoneOrEmail,
+    });
+  }
+
+  // ---- Struck-through prices ---------------------------------------------
+  var RE_MONEY = /(₹|rs\.?|inr|\$)\s?\d|\d[\d,]*(\.\d{1,2})?\s?(₹|rs)/i;
+  var struckEls = document.querySelectorAll('s, del, strike, [class*="compare" i], [class*="was-price" i], [class*="old-price" i], [class*="regular-price" i], [class*="price--strike" i], [class*="strike" i]');
+  for (var s = 0; s < struckEls.length && out.struckPrices.length < 6; s++) {
+    var se = struckEls[s];
+    var stx = norm(se.innerText);
+    if (!stx || stx.length > 40 || !RE_MONEY.test(stx) || !isVisible(se)) continue;
+    var deco = getComputedStyle(se).textDecorationLine || "";
+    var tag = se.tagName;
+    if (!(tag === "S" || tag === "DEL" || tag === "STRIKE" || deco.indexOf("line-through") >= 0)) continue;
+    push(out.struckPrices, se, stx);
+  }
+
+  // ---- Sponsored labels --------------------------------------------------
+  for (var a = 0; a < blocks.length; a++) {
+    if (/^(sponsored|promoted|ad|advertisement)$/i.test(blocks[a].text)) {
+      var fs = parseFloat(getComputedStyle(blocks[a].el).fontSize);
+      push(out.sponsored, blocks[a].el, blocks[a].text, { fontSize: fs });
+    }
+  }
+
+  // ---- Grievance officer and country of origin ---------------------------
+  var bodyText = document.body.innerText || "";
+  var gm = bodyText.match(/[^\n]{0,60}grievance[^\n]{0,80}/i);
+  var gLink = document.querySelector('a[href*="grievance" i]');
+  if (gm || gLink) {
+    out.grievance = {
+      found: true,
+      text: gm ? norm(gm[0]) : norm(gLink.innerText),
+      href: gLink ? gLink.href : null,
+    };
+  }
+  var com = bodyText.match(/[^\n]{0,20}(country of origin|made in india|origin\s*:)[^\n]{0,40}/i);
+  if (com) out.countryOfOrigin = { found: true, text: norm(com[0]) };
+
+  // ---- Same-site links, for discovering collection/product/cart pages -----
+  var anchors = document.querySelectorAll("a[href]");
+  var linkSet = new Set();
+  for (var x = 0; x < anchors.length && linkSet.size < 400; x++) {
+    var href = anchors[x].href;
+    if (!href || href.indexOf(location.origin) !== 0) continue;
+    linkSet.add(href.split("#")[0]);
+  }
+  out.links = Array.from(linkSet);
+
+  return out;
+})

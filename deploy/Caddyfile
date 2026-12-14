@@ -1,0 +1,4 @@
+# Caddy terminates TLS for the scanner API. Point a DNS A record (e.g. scan.nudgeaudit.in) at the VPS.
+scan.nudgeaudit.in {
+	reverse_proxy 127.0.0.1:8787
+}

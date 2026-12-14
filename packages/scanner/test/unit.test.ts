@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import { buildChecks, classifyPreChecked, dedupeKey, scoreChecks } from "../src/analyze.js";
+import { readStoreList } from "../src/batch.js";
+import { parseCsv, toCsv } from "../src/csv.js";
+import { isCheckoutUrl, isPrivateAddress, normalizeStoreUrl } from "../src/guard.js";
+import { judgeTimer, parseCountdownSeconds, timerReset } from "../src/timer.js";
+
+describe("timer", () => {
+  it("parses common countdown formats", () => {
+    expect(parseCountdownSeconds("Sale ends in 00:15:00")).toBe(900);
+    expect(parseCountdownSeconds("Ends in 2h 13m 45s")).toBe(2 * 3600 + 13 * 60 + 45);
+    expect(parseCountdownSeconds("1 day 02:00:10")).toBe(86400 + 7210);
+    expect(parseCountdownSeconds("02 Hours 13 Mins 45 Secs")).toBe(2 * 3600 + 13 * 60 + 45);
+    expect(parseCountdownSeconds("Call 1800-123-4567")).toBeNull();
+  });
+  it("tells ticking from static", () => {
+    expect(judgeTimer("00:15:00", "00:14:57", 2500)).toBe("ticking");
+    expect(judgeTimer("Open 10:30:00", "Open 10:30:00", 2500)).toBe("static");
+  });
+  it("detects a timer that restarts for a new visitor", () => {
+    expect(timerReset({ seconds: 900, at: 0 }, { seconds: 900, at: 120_000 })).toBe(true);
+    expect(timerReset({ seconds: 900, at: 0 }, { seconds: 780, at: 120_000 })).toBe(false);
+    expect(timerReset({ seconds: 897, at: 0 }, { seconds: 899, at: 20_000 })).toBe(true);
+  });
+});
+
+describe("pre-ticked boxes", () => {
+  it("classifies labels", () => {
+    expect(classifyPreChecked("Add shipping protection for ₹49")).toBe("addon");
+    expect(classifyPreChecked("Donate ₹10 to plant a tree")).toBe("addon");
+    expect(classifyPreChecked("Send me offers on WhatsApp")).toBe("marketing");
+    expect(classifyPreChecked("Subscribe & save 10%, delivered every 30 days")).toBe("subscription");
+    expect(classifyPreChecked("Remember me")).toBe("benign");
+    expect(classifyPreChecked("One-time purchase")).toBe("benign");
+    expect(classifyPreChecked("I agree to the terms and conditions")).toBe("terms");
+  });
+});
+
+describe("guard", () => {
+  it("normalizes store URLs", () => {
+    expect(normalizeStoreUrl("brand.in").origin).toBe("https://brand.in");
+    expect(() => normalizeStoreUrl("ftp://brand.in")).toThrow();
+    expect(() => normalizeStoreUrl("localhost")).toThrow();
+  });
+  it("blocks private addresses", () => {
+    for (const ip of ["127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.1", "169.254.169.254", "::1", "fd00::1", "::ffff:10.0.0.1"])
+      expect(isPrivateAddress(ip), ip).toBe(true);
+    for (const ip of ["8.8.8.8", "23.227.38.65", "2606:4700::1"]) expect(isPrivateAddress(ip), ip).toBe(false);
+  });
+  it("blocks checkout and payment URLs", () => {
+    expect(isCheckoutUrl("https://brand.in/checkout")).toBe(true);
+    expect(isCheckoutUrl("https://brand.in/checkouts/cn/abc")).toBe(true);
+    expect(isCheckoutUrl("https://pdp.gokwik.co/x")).toBe(true);
+    expect(isCheckoutUrl("https://api.razorpay.com/v1")).toBe(true);
+    expect(isCheckoutUrl("https://brand.in/cart")).toBe(false);
+    expect(isCheckoutUrl("https://brand.in/products/check-out-this-tee")).toBe(false);
+  });
+});
+
+describe("scoring", () => {
+  it("scores and bands", () => {
+    const checks = buildChecks([], { pages: new Set(["home", "product", "cart"]), grievanceFound: true, countryOfOriginFound: true, addedToCart: true, modalsSeen: 0 });
+    const s = scoreChecks(checks);
+    expect(s.counts.not_checked).toBe(2); // bait and switch, SaaS billing
+    expect(s.score).toBe(100);
+    expect(s.band).toBe("low_risk");
+  });
+  it("dedupes findings that differ only in numbers", () => {
+    expect(dedupeKey({ check: "false_urgency", evidence: "27 people viewing" })).toBe(dedupeKey({ check: "false_urgency", evidence: "31 people viewing" }));
+  });
+});
+
+describe("csv", () => {
+  it("round-trips quotes and guards formulas", () => {
+    expect(parseCsv('a,b\n"x, y","he said ""hi"""\n')).toEqual([["a", "b"], ["x, y", 'he said "hi"']]);
+    expect(toCsv([["=HYPERLINK(1)"]])).toBe("'=HYPERLINK(1)\n");
+  });
+  it("reads a store list, dedupes and sorts by priority", () => {
+    const list = readStoreList("brand,url,priority\nB co,https://b.in,B\nA co,a.in,A\nA dup,https://www.a.in/,A\n");
+    expect(list.map((s) => s.brand)).toEqual(["A co", "B co"]);
+  });
+});

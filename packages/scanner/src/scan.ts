@@ -1,0 +1,620 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { devices, type Browser, type BrowserContext, type Page } from "playwright";
+import {
+  buildChecks,
+  dedupeKey,
+  dripPricing,
+  findingsFromSignals,
+  isMarketingPopup,
+  popupSignature,
+  rankFindings,
+  scoreChecks,
+  type DraftFinding,
+} from "./analyze.js";
+import { collectSignals, readMarkedText, type ModalSignal, type Signals } from "./detectors/signals.js";
+import { isCheckoutUrl, isPublicHost, normalizeStoreUrl } from "./guard.js";
+import { BOT_NAME, loadRobots, type RobotsPolicy } from "./robots.js";
+import { captureFinding } from "./screenshot.js";
+import { judgeTimer, parseCountdownSeconds, timerReset, type TimerVerdict } from "./timer.js";
+import type { Finding, PageKind, PageVisit, ScanMode, ScanResult, Viewport } from "./types.js";
+
+export interface ScanOptions {
+  mode: ScanMode;
+  /** result.json and shots/ are written here. */
+  outDir: string;
+  browser: Browser;
+  /** Minimum gap between page loads on one store, in ms. robots.txt Crawl-delay wins if larger. */
+  minDelayMs?: number;
+  /** Shown in the User-Agent so site owners can find out who we are. */
+  botInfoUrl?: string;
+  log?: (msg: string) => void;
+  /** Max findings kept per check, so one noisy pattern does not flood the report. */
+  maxPerCheck?: number;
+  /** Aborting closes the open browser context; the scan then finishes with an error. */
+  signal?: AbortSignal;
+}
+
+const DESKTOP_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+
+const MAX_FINDINGS_PER_CHECK = 3;
+const TIMER_RECHECK_MS = 2500;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+class StoreScan {
+  private findings: Finding[] = [];
+  private keys = new Set<string>();
+  private pages: PageVisit[] = [];
+  private lastNavAt = 0;
+  private robots!: RobotsPolicy;
+  private origin!: string;
+  private platform: ScanResult["platform"] = "unknown";
+  private grievanceFound = false;
+  private countryOfOriginFound = false;
+  private addedToCart = false;
+  private modalsSeen = 0;
+  private productUrl: string | null = null;
+  private productText: string | null = null;
+  /** First countdown reading per page kind, to spot timers that restart for each new visitor. */
+  private timerFirstSeen = new Map<PageKind, { seconds: number; at: number }>();
+  private readonly userAgentTag: string;
+  private openContext: BrowserContext | null = null;
+
+  constructor(
+    private readonly input: string,
+    private readonly opts: ScanOptions,
+  ) {
+    this.userAgentTag = `${BOT_NAME}/0.1${opts.botInfoUrl ? ` (+${opts.botInfoUrl})` : ""}`;
+  }
+
+  private log(msg: string) {
+    this.opts.log?.(`[${new URL(this.origin ?? "https://unknown").host}] ${msg}`);
+  }
+
+  async run(): Promise<ScanResult> {
+    const startedAt = new Date();
+    const url = normalizeStoreUrl(this.input);
+    this.origin = url.origin;
+    await mkdir(join(this.opts.outDir, "shots"), { recursive: true });
+
+    let error: string | undefined;
+    const onAbort = () => void this.openContext?.close().catch(() => undefined);
+    this.opts.signal?.addEventListener("abort", onAbort);
+    try {
+      if (!(await isPublicHost(url.hostname))) throw new Error("This address does not resolve to a public website.");
+      this.robots = await loadRobots(this.origin, `${DESKTOP_UA} ${this.userAgentTag}`);
+      if (!this.robots.isAllowed(url.toString())) throw new Error("The site's robots.txt does not allow us to scan its home page.");
+
+      await this.walk("desktop", url.toString());
+      if (this.opts.mode === "full") await this.walk("mobile", this.origin + "/");
+    } catch (e) {
+      error = this.opts.signal?.aborted ? "The scan took too long and was stopped." : e instanceof Error ? e.message : String(e);
+      this.log(`failed: ${error}`);
+    } finally {
+      this.opts.signal?.removeEventListener("abort", onAbort);
+    }
+
+    const finishedAt = new Date();
+    const visited = new Set(this.pages.filter((p) => p.ok).map((p) => p.kind));
+    if (!visited.has("home") && !error) error = "The home page could not be loaded.";
+    const checks = buildChecks(this.findings, {
+      pages: visited,
+      grievanceFound: this.grievanceFound,
+      countryOfOriginFound: this.countryOfOriginFound,
+      addedToCart: this.addedToCart,
+      modalsSeen: this.modalsSeen,
+    });
+    const scored = scoreChecks(checks);
+    const result: ScanResult = {
+      version: 1,
+      inputUrl: this.input,
+      finalUrl: this.origin,
+      host: new URL(this.origin).host,
+      platform: this.platform,
+      startedAt: startedAt.toISOString(),
+      finishedAt: finishedAt.toISOString(),
+      durationMs: finishedAt.getTime() - startedAt.getTime(),
+      mode: this.opts.mode,
+      ...scored,
+      checks,
+      findings: rankFindings(this.findings),
+      pages: this.pages,
+      ...(error ? { error } : {}),
+    };
+    await writeFile(join(this.opts.outDir, "result.json"), JSON.stringify(result, null, 2));
+    return result;
+  }
+
+  // ---------------------------------------------------------------------------
+
+  private async newContext(viewport: Viewport): Promise<BrowserContext> {
+    const base =
+      viewport === "mobile"
+        ? { ...devices["iPhone 13"], userAgent: `${devices["iPhone 13"]!.userAgent} ${this.userAgentTag}` }
+        : { viewport: { width: 1366, height: 900 }, userAgent: `${DESKTOP_UA} ${this.userAgentTag}` };
+    const ctx = await this.opts.browser.newContext({
+      ...base,
+      locale: "en-IN",
+      timezoneId: "Asia/Kolkata",
+      serviceWorkers: "block",
+      acceptDownloads: false,
+    });
+    ctx.setDefaultTimeout(15_000);
+    await ctx.route("**/*", async (route) => {
+      const req = route.request();
+      const u = req.url();
+      if (u.startsWith("data:") || u.startsWith("blob:")) return route.continue();
+      if (isCheckoutUrl(u)) return route.abort("blockedbyclient");
+      if (req.resourceType() === "media") return route.abort("blockedbyclient");
+      let host: string;
+      try {
+        host = new URL(u).hostname;
+      } catch {
+        return route.abort("blockedbyclient");
+      }
+      if (!(await isPublicHost(host))) return route.abort("blockedbyclient");
+      return route.continue();
+    });
+    // Close any new tab or window a page opens.
+    ctx.on("page", (p) => {
+      void p.opener().then((op) => (op ? p.close() : undefined)).catch(() => undefined);
+    });
+    return ctx;
+  }
+
+  private async politeWait() {
+    const gap = Math.max(this.opts.minDelayMs ?? 1500, this.robots.crawlDelayMs ?? 0);
+    const wait = this.lastNavAt + gap + Math.random() * 500 - Date.now();
+    if (wait > 0) await sleep(wait);
+    this.lastNavAt = Date.now();
+  }
+
+  private async visit(page: Page, kind: PageKind, viewport: Viewport, url: string, firstInContext: boolean): Promise<boolean> {
+    if (!this.robots.isAllowed(url)) {
+      this.pages.push({ kind, viewport, url, ok: false, skippedByRobots: true });
+      this.log(`${viewport} ${kind}: skipped by robots.txt`);
+      return false;
+    }
+    await this.politeWait();
+    try {
+      const res = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 });
+      if (res && res.status() >= 400) throw new Error(`HTTP ${res.status()}`);
+      await page.waitForLoadState("load", { timeout: 10_000 }).catch(() => undefined);
+      // Pop-ups and timers usually start a few seconds after load.
+      await sleep(firstInContext ? 4000 : 2500);
+      await this.nudgeLazyContent(page);
+      this.pages.push({ kind, viewport, url: page.url(), ok: true });
+      this.log(`${viewport} ${kind}: ${page.url()}`);
+      return true;
+    } catch (e) {
+      const msg = (e instanceof Error ? e.message.split("\n")[0]! : String(e)).replace(/^page\.goto: /, "");
+      this.pages.push({ kind, viewport, url, ok: false, error: msg });
+      this.log(`${viewport} ${kind}: failed ${msg}`);
+      return false;
+    }
+  }
+
+  /** Scrolls down and back up so lazy sections and footers render. */
+  private async nudgeLazyContent(page: Page) {
+    await page
+      .evaluate(async () => {
+        const step = window.innerHeight;
+        const max = Math.min(document.body.scrollHeight, step * 12);
+        for (let y = 0; y < max; y += step) {
+          window.scrollTo(0, y);
+          await new Promise((r) => setTimeout(r, 120));
+        }
+        window.scrollTo(0, document.body.scrollHeight);
+        await new Promise((r) => setTimeout(r, 400));
+        window.scrollTo(0, 0);
+      })
+      .catch(() => undefined);
+    await sleep(300);
+  }
+
+  private async walk(viewport: Viewport, homeUrl: string) {
+    if (this.opts.signal?.aborted) throw new Error("aborted");
+    const ctx = await this.newContext(viewport);
+    this.openContext = ctx;
+    const dismissed = new Set<string>();
+    try {
+      const page = await ctx.newPage();
+
+      // Home
+      if (!(await this.visit(page, "home", viewport, homeUrl, true))) {
+        if (viewport === "desktop") throw new Error(this.pages.at(-1)?.error ?? "The home page could not be loaded.");
+        return;
+      }
+      if (viewport === "desktop") {
+        // Follow redirects such as brand.in -> www.brand.in.
+        this.origin = new URL(page.url()).origin;
+      }
+      const home = await this.processPage(page, "home", viewport, dismissed);
+      if (viewport === "desktop") this.platform = await this.detectPlatform(page, home);
+      if (!this.grievanceFound) await this.lookForGrievancePage(page, home);
+
+      // Collection (full mode, desktop) or as a stepping stone to find a product.
+      let productUrl = this.productUrl ?? (await this.findProductUrl(page, home));
+      if (viewport === "desktop" && (this.opts.mode === "full" || !productUrl)) {
+        const collectionUrl = this.findCollectionUrl(home);
+        if (collectionUrl && (await this.visit(page, "collection", viewport, collectionUrl, false))) {
+          const col = await this.processPage(page, "collection", viewport, dismissed);
+          productUrl ??= await this.findProductUrl(page, col);
+        }
+      }
+
+      // Product
+      if (!productUrl) {
+        this.log(`${viewport}: no product page found`);
+        return;
+      }
+      this.productUrl = productUrl;
+      if (!(await this.visit(page, "product", viewport, productUrl, false))) return;
+      const prod = await this.processPage(page, "product", viewport, dismissed);
+      if (prod.countryOfOrigin.found) this.countryOfOriginFound = true;
+      this.productText ??= prod.bodyTextSample;
+
+      if (this.opts.mode === "quick") return;
+
+      // Add one item, then look at the cart. Never goes further than the cart page.
+      const added = await this.addToCart(page);
+      if (added.ok) this.addedToCart = true;
+      const cartUrl = this.findCartUrl(prod);
+      if (!(await this.visit(page, "cart", viewport, cartUrl, false))) return;
+      await this.processPage(page, "cart", viewport, dismissed, async (cart) => {
+        const drafts = dripPricing(cart.fees, this.productText);
+        if (added.ok && added.variantId != null) drafts.push(...(await this.shopifyCartExtras(page, added.variantId)));
+        return drafts;
+      });
+    } finally {
+      this.openContext = null;
+      await ctx.close().catch(() => undefined);
+    }
+    if (this.opts.signal?.aborted) throw new Error("aborted");
+  }
+
+  /**
+   * Collects signals, turns them into findings, captures screenshots, and dismisses pop-ups.
+   * `extra` adds page-specific findings that need the signals (e.g. cart fees).
+   */
+  private async processPage(
+    page: Page,
+    kind: PageKind,
+    viewport: Viewport,
+    dismissed: Set<string>,
+    extra?: (sig: Signals) => Promise<DraftFinding[]>,
+  ): Promise<Signals> {
+    const sig = await collectSignals(page, kind);
+    if (sig.grievance.found) this.grievanceFound = true;
+
+    // Re-read timers to see which ones tick.
+    const verdicts: Record<string, TimerVerdict> = {};
+    if (sig.timers.length) {
+      const t0 = Date.now();
+      await sleep(TIMER_RECHECK_MS);
+      const again = await readMarkedText(page, sig.timers.map((t) => t.mark)).catch(() => ({}) as Record<string, string | null>);
+      for (const t of sig.timers) verdicts[t.mark] = judgeTimer(t.text, again[t.mark] ?? null, Date.now() - t0);
+    }
+
+    const drafts = findingsFromSignals(sig, { page: kind, viewport, url: page.url() }, verdicts);
+    drafts.push(...this.timerResetDrafts(sig, kind, verdicts));
+
+    // Nagging: a marketing pop-up we already closed in this visit came back.
+    for (const m of sig.modals) {
+      this.modalsSeen++;
+      if (isMarketingPopup(m.text) && dismissed.has(popupSignature(m.text))) {
+        drafts.push({
+          check: "nagging",
+          severity: "fix",
+          title: `A pop-up that was closed comes back on the ${kind === "home" ? "home page" : `${kind} page`}`,
+          evidence: m.text.slice(0, 140),
+          confidence: 0.7,
+          mark: m.mark,
+          modal: true,
+        });
+      }
+    }
+    if (extra) drafts.push(...(await extra(sig)));
+
+    const fresh = drafts.filter((d) => this.accept(d));
+    // Pop-up findings first, while the pop-up is still on screen.
+    for (const d of fresh.filter((d) => d.modal)) await this.record(page, d, kind, viewport);
+    await this.dismissPopups(page, sig.modals, dismissed);
+    for (const d of fresh.filter((d) => !d.modal)) await this.record(page, d, kind, viewport);
+    return sig;
+  }
+
+  private timerResetDrafts(sig: Signals, kind: PageKind, verdicts: Record<string, TimerVerdict>): DraftFinding[] {
+    const out: DraftFinding[] = [];
+    for (const t of sig.timers) {
+      if (verdicts[t.mark] !== "ticking") continue;
+      const seconds = parseCountdownSeconds(t.text);
+      if (seconds == null) continue;
+      const now = { seconds, at: Date.now() };
+      const first = this.timerFirstSeen.get(kind);
+      if (!first) {
+        this.timerFirstSeen.set(kind, now);
+      } else if (timerReset(first, now)) {
+        out.push({
+          check: "false_urgency",
+          severity: "fix",
+          title: `The countdown on the ${kind} page restarts for each new visitor, so the deadline is not real`,
+          evidence: `First visitor saw ${fmt(first.seconds)} left; a new visitor ${Math.round((now.at - first.at) / 1000)}s later saw ${fmt(seconds)} left`,
+          confidence: 0.95,
+          mark: t.mark,
+        });
+      }
+      break;
+    }
+    return out;
+  }
+
+  private accept(d: DraftFinding): boolean {
+    const key = dedupeKey(d);
+    if (this.keys.has(key)) return false;
+    // Review-level findings are capped per check; "fix" findings get extra room so a strong one is never crowded out.
+    const max = this.opts.maxPerCheck ?? MAX_FINDINGS_PER_CHECK;
+    const same = this.findings.filter((f) => f.check === d.check);
+    if (d.severity === "review" && same.length >= max) return false;
+    if (d.severity === "fix" && same.filter((f) => f.severity === "fix").length >= max) return false;
+    this.keys.add(key);
+    return true;
+  }
+
+  private async record(page: Page, d: DraftFinding, kind: PageKind, viewport: Viewport) {
+    const n = this.findings.length + 1;
+    const id = `f${String(n).padStart(2, "0")}`;
+    const rel = `shots/${id}.jpg`;
+    // Findings are re-ranked later, so the marker carries no number.
+    const ok = await captureFinding(page, d.mark, "", join(this.opts.outDir, rel));
+    this.findings.push({
+      id,
+      check: d.check,
+      severity: d.severity,
+      title: d.title,
+      evidence: d.evidence,
+      page: kind,
+      viewport,
+      url: page.url(),
+      confidence: d.confidence,
+      ...(ok ? { screenshot: rel } : {}),
+    });
+  }
+
+  private async dismissPopups(page: Page, modals: ModalSignal[], dismissed: Set<string>) {
+    for (const m of modals) {
+      if (isMarketingPopup(m.text)) dismissed.add(popupSignature(m.text));
+      if (m.closeMark) {
+        await page
+          .locator(`[data-na-mark="${m.closeMark}"]`)
+          .first()
+          .click({ timeout: 2000 })
+          .catch(() => undefined);
+      } else {
+        await page.keyboard.press("Escape").catch(() => undefined);
+      }
+    }
+    if (!modals.length) return;
+    await sleep(600);
+    // Whatever is still open gets hidden locally so it does not cover later screenshots.
+    await page
+      .evaluate((marks) => {
+        for (const mk of marks) {
+          const el = document.querySelector(`[data-na-mark="${mk}"]`) as HTMLElement | null;
+          if (el && el.getBoundingClientRect().height > 0) el.style.setProperty("display", "none", "important");
+        }
+        document.documentElement.style.overflow = "auto";
+        document.body.style.overflow = "auto";
+      }, modals.map((m) => m.mark))
+      .catch(() => undefined);
+  }
+
+  // ---- Discovery ------------------------------------------------------------
+
+  private async detectPlatform(page: Page, home: Signals): Promise<ScanResult["platform"]> {
+    if (home.platform !== "unknown") return home.platform;
+    const isShopify = await page
+      .evaluate(async () => {
+        try {
+          const r = await fetch("/products.json?limit=1", { headers: { accept: "application/json" } });
+          return r.ok && Array.isArray((await r.json()).products);
+        } catch {
+          return false;
+        }
+      })
+      .catch(() => false);
+    return isShopify ? "shopify" : "unknown";
+  }
+
+  private async findProductUrl(page: Page, sig: Signals): Promise<string | null> {
+    if (this.platform === "shopify") {
+      const handle = await page
+        .evaluate(async () => {
+          try {
+            const r = await fetch("/products.json?limit=20", { headers: { accept: "application/json" } });
+            const j = (await r.json()) as { products: { handle: string; variants: { available?: boolean }[] }[] };
+            const p = j.products.find((x) => x.variants.some((v) => v.available !== false)) ?? j.products[0];
+            return p?.handle ?? null;
+          } catch {
+            return null;
+          }
+        })
+        .catch(() => null);
+      if (handle) return `${this.origin}/products/${handle}`;
+    }
+    const links = sig.links.filter((l) => !isCheckoutUrl(l) && this.sameSite(l));
+    const patterns = [
+      /\/products\/[^/?#]+\/?$/i,
+      /\/product\/[^/?#]+\/?$/i,
+      /\/p\/[^/?#]+/i,
+      /\/(item|dp|buy)\/[^/?#]+/i,
+      /-p-?\d+(\.html)?$/i,
+      /\/[^/?#]+\.html$/i,
+    ];
+    for (const re of patterns) {
+      const hit = links.find((l) => re.test(new URL(l).pathname) && !/\/(collections?|category|categories|blogs?|pages?)\//i.test(new URL(l).pathname));
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  private findCollectionUrl(sig: Signals): string | null {
+    if (this.platform === "shopify") {
+      const c = sig.links.find((l) => /\/collections\/(?!all\/?$)[^/?#]+\/?$/i.test(new URL(l).pathname));
+      return c ?? `${this.origin}/collections/all`;
+    }
+    const patterns = [/\/collections?\/[^/?#]+/i, /\/product-category\/[^/?#]+/i, /\/(category|categories|c)\/[^/?#]+/i, /\/shop\/?$/i];
+    for (const re of patterns) {
+      const hit = sig.links.find((l) => this.sameSite(l) && re.test(new URL(l).pathname));
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  private findCartUrl(sig: Signals): string {
+    if (this.platform === "shopify") return `${this.origin}/cart`;
+    if (this.platform === "woocommerce") return `${this.origin}/cart/`;
+    const hit = sig.links.find((l) => this.sameSite(l) && /\/(cart|bag|basket)(\/|$|\?)/i.test(new URL(l).pathname) && !isCheckoutUrl(l));
+    return hit ?? `${this.origin}/cart`;
+  }
+
+  private sameSite(u: string): boolean {
+    try {
+      const a = new URL(u).hostname.replace(/^www\./, "");
+      const b = new URL(this.origin).hostname.replace(/^www\./, "");
+      return a === b;
+    } catch {
+      return false;
+    }
+  }
+
+  private async lookForGrievancePage(page: Page, home: Signals) {
+    // Many stores keep it on the contact or terms page rather than the footer.
+    const candidates = home.links.filter((l) => /contact|grievance|terms|legal|policies|about/i.test(new URL(l).pathname)).slice(0, 3);
+    for (const url of candidates) {
+      if (!this.robots.isAllowed(url)) continue;
+      await this.politeWait();
+      const found = await page.context().request
+        .get(url, { timeout: 15_000, maxRedirects: 3 })
+        .then(async (r) => r.ok() && /grievance\s+(officer|redressal|cell)/i.test(await r.text()))
+        .catch(() => false);
+      if (found) {
+        this.grievanceFound = true;
+        return;
+      }
+    }
+  }
+
+  // ---- Cart -----------------------------------------------------------------
+
+  private async addToCart(page: Page): Promise<{ ok: boolean; variantId: number | null }> {
+    if (this.platform === "shopify") {
+      const res = await page
+        .evaluate(async () => {
+          try {
+            const path = location.pathname.replace(/\/$/, "");
+            const p = (await (await fetch(`${path}.js`, { headers: { accept: "application/json" } })).json()) as {
+              variants: { id: number; available: boolean }[];
+            };
+            const v = p.variants.find((x) => x.available) ?? p.variants[0];
+            if (!v) return { ok: false, variantId: null };
+            const r = await fetch("/cart/add.js", {
+              method: "POST",
+              headers: { "content-type": "application/json", accept: "application/json" },
+              body: JSON.stringify({ items: [{ id: v.id, quantity: 1 }] }),
+            });
+            return { ok: r.ok, variantId: v.id };
+          } catch {
+            return { ok: false, variantId: null };
+          }
+        })
+        .catch(() => ({ ok: false, variantId: null }));
+      this.log(`add to cart (shopify api): ${res.ok ? "ok" : "failed"}`);
+      if (res.ok) return res;
+    }
+    // Generic: click the add-to-cart button. "Buy now" is avoided on purpose.
+    const button = page
+      .locator('button, input[type="submit"], a[role="button"], [role="button"]')
+      .filter({ hasText: /add\s+to\s+(cart|bag|basket)/i })
+      .filter({ hasNotText: /buy\s+(it\s+)?now/i });
+    const woo = page.locator("button.single_add_to_cart_button, button[name='add-to-cart']");
+    for (const loc of [woo, button]) {
+      const el = loc.first();
+      if ((await el.count().catch(() => 0)) === 0) continue;
+      try {
+        await el.scrollIntoViewIfNeeded({ timeout: 3000 });
+        await el.click({ timeout: 5000 });
+        await sleep(2500);
+        this.log("add to cart (button): clicked");
+        return { ok: true, variantId: null };
+      } catch {
+        /* try the next one */
+      }
+    }
+    this.log("add to cart: no button found");
+    return { ok: false, variantId: null };
+  }
+
+  /** Shopify: anything in /cart.js other than the one variant we added was sneaked in. */
+  private async shopifyCartExtras(page: Page, variantId: number): Promise<DraftFinding[]> {
+    const cart = await page
+      .evaluate(async () => {
+        try {
+          const r = await fetch("/cart.js", { headers: { accept: "application/json" } });
+          return (await r.json()) as { items: { variant_id: number; quantity: number; title: string; final_line_price: number }[] };
+        } catch {
+          return null;
+        }
+      })
+      .catch(() => null);
+    if (!cart) return [];
+    const out: DraftFinding[] = [];
+    for (const item of cart.items) {
+      const extra = item.variant_id !== variantId;
+      const moreQty = item.variant_id === variantId && item.quantity > 1;
+      if (!extra && !moreQty) continue;
+      const mark = await markByText(page, item.title);
+      out.push({
+        check: "basket_sneaking",
+        severity: "fix",
+        title: extra
+          ? `The cart contains "${item.title}", which was not added by the shopper`
+          : `The cart raised the quantity of "${item.title}" to ${item.quantity}`,
+        evidence: `${item.title} × ${item.quantity}, ₹${(item.final_line_price / 100).toFixed(2)}`,
+        confidence: 0.9,
+        ...(mark ? { mark } : {}),
+      });
+    }
+    return out;
+  }
+}
+
+async function markByText(page: Page, text: string): Promise<string | null> {
+  return page
+    .evaluate((needle) => {
+      const all = Array.from(document.querySelectorAll("body *")) as HTMLElement[];
+      const lower = needle.toLowerCase();
+      const hit = all
+        .filter((el) => (el.innerText || "").toLowerCase().includes(lower) && el.getBoundingClientRect().height > 0)
+        .sort((a, b) => (a.innerText || "").length - (b.innerText || "").length)[0];
+      if (!hit) return null;
+      const id = `cartitem-${Math.random().toString(36).slice(2, 8)}`;
+      hit.setAttribute("data-na-mark", id);
+      return id;
+    }, text)
+    .catch(() => null);
+}
+
+function fmt(s: number): string {
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  return `${h}h ${String(m).padStart(2, "0")}m ${String(sec).padStart(2, "0")}s`;
+}
+
+/** Scans one store and writes result.json plus screenshots into opts.outDir. Never throws for site problems; check result.error. */
+export async function scanStore(input: string, opts: ScanOptions): Promise<ScanResult> {
+  return new StoreScan(input, opts).run();
+}

@@ -1,0 +1,60 @@
+import { readFileSync } from "node:fs";
+import type { Page } from "playwright";
+import type { PageKind } from "../types.js";
+
+export interface Marked {
+  mark: string;
+  text: string;
+}
+
+export interface ModalSignal {
+  mark: string;
+  text: string;
+  closeMark: string | null;
+  closeSize: { w: number; h: number } | null;
+  asksContact: boolean;
+}
+
+export interface Signals {
+  url: string;
+  title: string;
+  platform: "shopify" | "woocommerce" | "unknown";
+  urgency: (Marked & { kind: "social_proof_counter" | "hurry_copy" })[];
+  timers: Marked[];
+  scarcity: Marked[];
+  confirmShaming: Marked[];
+  preChecked: (Marked & { inputType: string })[];
+  trickQuestions: Marked[];
+  modals: ModalSignal[];
+  struckPrices: Marked[];
+  fees: Marked[];
+  sponsored: (Marked & { fontSize: number })[];
+  malware: Marked[];
+  grievance: { found: boolean; text: string | null; href: string | null };
+  countryOfOrigin: { found: boolean; text: string | null };
+  links: string[];
+  bodyTextSample: string;
+}
+
+// Loaded once; the same file sits next to this module in src/ and dist/.
+const INPAGE_SOURCE = readFileSync(new URL("./inpage.js", import.meta.url), "utf8").trim();
+
+let counter = 0;
+
+export async function collectSignals(page: Page, pageKind: PageKind): Promise<Signals> {
+  const prefix = `${pageKind}${counter++}`;
+  const expr = `(${INPAGE_SOURCE})(${JSON.stringify({ prefix, pageKind })})`;
+  return (await page.evaluate(expr)) as Signals;
+}
+
+/** Reads the current text of marked elements; used to see whether a timer ticks. */
+export async function readMarkedText(page: Page, marks: string[]): Promise<Record<string, string | null>> {
+  return page.evaluate((ms) => {
+    const res: Record<string, string | null> = {};
+    for (const m of ms) {
+      const el = document.querySelector(`[data-na-mark="${m}"]`) as HTMLElement | null;
+      res[m] = el ? (el.innerText || "").replace(/\s+/g, " ").trim() : null;
+    }
+    return res;
+  }, marks);
+}

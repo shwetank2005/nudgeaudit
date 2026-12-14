@@ -1,0 +1,369 @@
+import { CATALOGUE } from "./catalogue.js";
+import type { Signals } from "./detectors/signals.js";
+import type { TimerVerdict } from "./timer.js";
+import type { CheckId, CheckResult, Finding, PageKind, ScanResult, Severity, Viewport } from "./types.js";
+
+/** A finding before it has an id and a screenshot. `mark` points at the element to capture. */
+export interface DraftFinding {
+  check: CheckId;
+  severity: Severity;
+  title: string;
+  evidence: string;
+  confidence: number;
+  mark?: string;
+  /** Needs the pop-up on screen, so capture before pop-ups are dismissed. */
+  modal?: boolean;
+}
+
+export interface PageContext {
+  page: PageKind;
+  viewport: Viewport;
+  url: string;
+}
+
+const PAGE_NAME: Record<PageKind, string> = {
+  home: "home page",
+  collection: "collection page",
+  product: "product page",
+  cart: "cart",
+};
+
+const ADDON = /\b(insurance|protect(ion)?|donat(e|ion)|tip\b|gift ?wrap|warranty|priority (processing|dispatch|shipping)|express (delivery|shipping)|shipping protection|carbon|green ?shipping|plant a tree|add[- ]on|extended)\b/i;
+const MARKETING = /\b(newsletter|offers?|marketing|promotion(al)?|whatsapp|sms|updates|subscribe to (our )?(emails?|news)|email me|text me|notify me|exclusive deals|communications?)\b/i;
+const SUBSCRIPTION = /\b(subscribe (and|&) save|subscription|deliver(ed)? every|auto[- ]?(renew|ship|replenish)|repeat (order|delivery)|every \d+ (days|weeks|months))\b/i;
+const BENIGN = /\b(remember me|keep me (signed|logged) in|same as (shipping|billing)|use (this|my) address|default address|save (this )?(address|information) for next time|one[- ]time purchase|buy once)\b/i;
+const TERMS = /\b(agree|accept)\b.*\b(terms|conditions|privacy|policy)\b/i;
+
+export type PreCheckedClass = "addon" | "marketing" | "subscription" | "terms" | "benign" | "other";
+
+export function classifyPreChecked(label: string): PreCheckedClass {
+  if (BENIGN.test(label)) return "benign";
+  if (SUBSCRIPTION.test(label)) return "subscription";
+  if (ADDON.test(label)) return "addon";
+  if (MARKETING.test(label)) return "marketing";
+  if (TERMS.test(label)) return "terms";
+  return "other";
+}
+
+const FORCED = /\b(sign ?up|log ?in|login|register|create an account|enter (your )?(mobile|phone|whatsapp|email)|verify (your )?(mobile|phone|number))\b[^.]{0,60}\b(to (continue|view|see|unlock|shop|browse|access|proceed)|before you (shop|continue|browse))\b/i;
+const MARKETING_POPUP = /\b(\d+\s?% off|discount|coupon|code|offer|unlock|sign ?up|subscribe|join|newsletter|first order|spin|win)\b/i;
+
+function cap(s: string, n = 140): string {
+  return s.length > n ? `${s.slice(0, n - 1)}…` : s;
+}
+
+export function findingsFromSignals(
+  sig: Signals,
+  ctx: PageContext,
+  timerVerdicts: Record<string, TimerVerdict> = {},
+): DraftFinding[] {
+  const where = PAGE_NAME[ctx.page];
+  const out: DraftFinding[] = [];
+
+  // False urgency: viewer/sales counters and hurry copy.
+  for (const u of sig.urgency) {
+    if (u.kind === "social_proof_counter") {
+      out.push({
+        check: "false_urgency",
+        severity: "fix",
+        title: `A live viewer or sales counter on the ${where} pushes buyers to act now`,
+        evidence: cap(u.text),
+        confidence: 0.85,
+        mark: u.mark,
+      });
+    } else {
+      out.push({
+        check: "false_urgency",
+        severity: "review",
+        title: `Urgency wording on the ${where}; confirm the deadline or stock claim is true`,
+        evidence: cap(u.text),
+        confidence: 0.45,
+        mark: u.mark,
+      });
+    }
+  }
+
+  // False urgency: countdown timers. A ticking timer is flagged for review; a reset is confirmed in scan.ts.
+  for (const t of sig.timers) {
+    const v = timerVerdicts[t.mark] ?? "unknown";
+    if (v === "static") continue; // probably a date or a phone number, not a countdown
+    out.push({
+      check: "false_urgency",
+      severity: "review",
+      title: `Countdown timer on the ${where}; it must match a real sale end time`,
+      evidence: cap(t.text),
+      confidence: v === "ticking" ? 0.75 : 0.4,
+      mark: t.mark,
+    });
+  }
+
+  // False scarcity is part of false urgency in the 2023 Guidelines.
+  for (const s of sig.scarcity.slice(0, 2)) {
+    out.push({
+      check: "false_urgency",
+      severity: "review",
+      title: `Low-stock message on the ${where}; confirm it reflects real inventory`,
+      evidence: cap(s.text),
+      confidence: 0.5,
+      mark: s.mark,
+    });
+  }
+
+  for (const c of sig.confirmShaming) {
+    out.push({
+      check: "confirm_shaming",
+      severity: "fix",
+      title: `A decline button on the ${where} uses guilt-tripping wording`,
+      evidence: cap(c.text),
+      confidence: 0.85,
+      mark: c.mark,
+      modal: true,
+    });
+  }
+
+  for (const p of sig.preChecked) {
+    const cls = classifyPreChecked(p.text);
+    if (cls === "benign") continue;
+    if (p.inputType === "radio" && cls !== "subscription") continue; // a radio group always has one selected
+    if (cls === "addon") {
+      out.push({
+        check: "basket_sneaking",
+        severity: "fix",
+        title: `A paid add-on is pre-selected on the ${where}`,
+        evidence: cap(p.text),
+        confidence: 0.85,
+        mark: p.mark,
+      });
+    } else if (cls === "subscription") {
+      out.push({
+        check: "subscription_trap",
+        severity: p.inputType === "radio" ? "review" : "fix",
+        title: `A subscription is selected by default on the ${where}`,
+        evidence: cap(p.text),
+        confidence: 0.7,
+        mark: p.mark,
+      });
+    } else if (cls === "marketing") {
+      out.push({
+        check: "interface_interference",
+        severity: "fix",
+        title: `A marketing consent box is pre-ticked on the ${where}`,
+        evidence: cap(p.text),
+        confidence: 0.8,
+        mark: p.mark,
+      });
+    } else if (cls === "terms") {
+      out.push({
+        check: "interface_interference",
+        severity: "review",
+        title: `A terms or consent box is pre-ticked on the ${where}`,
+        evidence: cap(p.text),
+        confidence: 0.4,
+        mark: p.mark,
+      });
+    } else if (p.text.length > 6) {
+      out.push({
+        check: "interface_interference",
+        severity: "review",
+        title: `A checkbox is pre-ticked on the ${where}`,
+        evidence: cap(p.text),
+        confidence: 0.3,
+        mark: p.mark,
+      });
+    }
+  }
+
+  for (const t of sig.trickQuestions) {
+    out.push({
+      check: "trick_question",
+      severity: "review",
+      title: `A checkbox on the ${where} uses double negatives`,
+      evidence: cap(t.text),
+      confidence: 0.55,
+      mark: t.mark,
+    });
+  }
+
+  for (const m of sig.modals) {
+    if (FORCED.test(m.text)) {
+      out.push({
+        check: "forced_action",
+        severity: m.closeMark ? "review" : "fix",
+        title: m.closeMark
+          ? `A pop-up on the ${where} asks visitors to sign up or share a number to continue`
+          : `A pop-up on the ${where} blocks browsing until the visitor signs up`,
+        evidence: cap(m.text),
+        confidence: m.closeMark ? 0.55 : 0.8,
+        mark: m.mark,
+        modal: true,
+      });
+    }
+    if (!m.closeMark) {
+      out.push({
+        check: "interface_interference",
+        severity: "fix",
+        title: `A pop-up on the ${where} has no visible close button`,
+        evidence: cap(m.text),
+        confidence: 0.7,
+        mark: m.mark,
+        modal: true,
+      });
+    } else if (m.closeSize && m.closeSize.w < 20 && m.closeSize.h < 20) {
+      out.push({
+        check: "interface_interference",
+        severity: "review",
+        title: `The close button on a ${where} pop-up is very small (${m.closeSize.w}×${m.closeSize.h} px)`,
+        evidence: cap(m.text),
+        confidence: 0.5,
+        mark: m.closeMark,
+        modal: true,
+      });
+    }
+  }
+
+  for (const s of sig.sponsored) {
+    if (s.fontSize < 10) {
+      out.push({
+        check: "disguised_advertisement",
+        severity: "review",
+        title: `A sponsored label on the ${where} is printed in a very small size (${s.fontSize}px)`,
+        evidence: s.text,
+        confidence: 0.4,
+        mark: s.mark,
+      });
+    }
+  }
+
+  for (const m of sig.malware) {
+    out.push({
+      check: "rogue_malware",
+      severity: "fix",
+      title: `A fake security warning appears on the ${where}`,
+      evidence: cap(m.text),
+      confidence: 0.8,
+      mark: m.mark,
+      modal: true,
+    });
+  }
+
+  const struck = sig.struckPrices[0];
+  if (struck) {
+    out.push({
+      check: "prior_price",
+      severity: "review",
+      title: `Struck-through prices on the ${where}; each must match the lowest price of the last 30 days`,
+      evidence: sig.struckPrices.map((s) => s.text).slice(0, 3).join(" · "),
+      confidence: 0.35,
+      mark: struck.mark,
+    });
+  }
+
+  return out;
+}
+
+/** Is a pop-up a marketing pop-up (as opposed to a cookie banner or a cart drawer)? */
+export function isMarketingPopup(text: string): boolean {
+  return MARKETING_POPUP.test(text) && !/\bcookies?\b/i.test(text);
+}
+
+/** A stable signature to tell whether the same pop-up came back. */
+export function popupSignature(text: string): string {
+  return text.toLowerCase().replace(/\d+/g, "#").replace(/\s+/g, " ").slice(0, 80);
+}
+
+/** Fee lines on the cart that the product page never mentioned = drip pricing. */
+export function dripPricing(cartFees: { mark: string; text: string }[], productText: string | null): DraftFinding[] {
+  const out: DraftFinding[] = [];
+  for (const f of cartFees.slice(0, 2)) {
+    const name = f.text.match(/\b(platform|convenience|handling|packaging|processing|service|payment|gateway|cod|cash on delivery|small cart|surge|order processing)\s+(fee|fees|charge|charges)\b/i)?.[0];
+    const disclosed = name && productText ? productText.toLowerCase().includes(name.toLowerCase()) : false;
+    out.push({
+      check: "drip_pricing",
+      severity: disclosed ? "review" : "fix",
+      title: disclosed
+        ? `The cart adds a ${name ?? "fee"}; it is mentioned on the product page, confirm it is shown with the price`
+        : `The cart adds a ${name ?? "fee"} that the product page does not show`,
+      evidence: cap(f.text),
+      confidence: disclosed ? 0.4 : 0.75,
+      mark: f.mark,
+    });
+  }
+  return out;
+}
+
+export interface Coverage {
+  pages: Set<PageKind>;
+  grievanceFound: boolean;
+  countryOfOriginFound: boolean;
+  addedToCart: boolean;
+  modalsSeen: number;
+}
+
+/** Turns findings plus what we managed to visit into the 16-row check table. */
+export function buildChecks(findings: Finding[], cov: Coverage): CheckResult[] {
+  return CATALOGUE.map((info) => {
+    const mine = findings.filter((f) => f.check === info.id);
+    const ids = mine.map((f) => f.id);
+    if (mine.some((f) => f.severity === "fix")) return { check: info.id, name: info.name, status: "fix", findingIds: ids };
+    if (mine.length) return { check: info.id, name: info.name, status: "review", findingIds: ids };
+
+    const notChecked = (note: string): CheckResult => ({ check: info.id, name: info.name, status: "not_checked", note, findingIds: [] });
+    const pass = (note?: string): CheckResult => ({ check: info.id, name: info.name, status: "pass", note, findingIds: [] });
+
+    switch (info.id) {
+      case "bait_and_switch":
+      case "saas_billing":
+        return notChecked(info.publicScanLimit ?? "Not checkable from public pages.");
+      case "rogue_malware":
+        return pass("No fake security warnings seen. Downloads are not tested.");
+      case "basket_sneaking":
+      case "drip_pricing":
+        return cov.pages.has("cart") && cov.addedToCart
+          ? pass("Checked the cart after adding one item.")
+          : notChecked("The cart was not reached in this scan.");
+      case "subscription_trap":
+        return cov.pages.has("product")
+          ? pass("No subscription selected by default. Cancellation flows are behind a login and not checked.")
+          : notChecked("No product page was reached.");
+      case "nagging":
+        return cov.modalsSeen > 0 ? pass("Pop-ups did not return after being closed.") : pass("No repeated pop-ups seen.");
+      case "grievance_officer":
+        return cov.grievanceFound
+          ? pass("A grievance officer or grievance link was found.")
+          : { check: info.id, name: info.name, status: "fix", note: "No grievance officer details found on the pages we visited.", findingIds: [] };
+      case "country_of_origin":
+        if (!cov.pages.has("product")) return notChecked("No product page was reached.");
+        return cov.countryOfOriginFound
+          ? pass("Country of origin is stated on the product page.")
+          : { check: info.id, name: info.name, status: "review", note: "The product page we visited does not state a country of origin.", findingIds: [] };
+      default:
+        return pass();
+    }
+  });
+}
+
+const WEIGHT = { fix: 15, review: 5, pass: 0, not_checked: 0 } as const;
+
+export function scoreChecks(checks: CheckResult[]): Pick<ScanResult, "score" | "band" | "counts"> {
+  const counts = { fix: 0, review: 0, pass: 0, not_checked: 0 };
+  let score = 100;
+  for (const c of checks) {
+    counts[c.status]++;
+    score -= WEIGHT[c.status];
+  }
+  score = Math.max(0, score);
+  const band = score >= 80 ? "low_risk" : score >= 50 ? "needs_attention" : "high_risk";
+  return { score, band, counts };
+}
+
+/** Same check and same wording (numbers ignored) = same finding, even across pages and viewports. */
+export function dedupeKey(f: { check: CheckId; evidence: string }): string {
+  return `${f.check}|${f.evidence.toLowerCase().replace(/\d+/g, "#").replace(/\s+/g, " ").slice(0, 60)}`;
+}
+
+export function rankFindings(findings: Finding[]): Finding[] {
+  return [...findings].sort((a, b) => {
+    if (a.severity !== b.severity) return a.severity === "fix" ? -1 : 1;
+    return b.confidence - a.confidence;
+  });
+}
