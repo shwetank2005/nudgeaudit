@@ -12,6 +12,9 @@ export function parseCountdownSeconds(text: string): number | null {
   if (m) return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
   m = t.match(/(\d{1,2})\s*(?::|m\b|mins?\b|minutes?\b)\s*(\d{1,2})\s*(?:s\b|secs?\b|seconds?\b)/);
   if (m) return Number(m[1]) * 60 + Number(m[2]);
+  // Two-part "09:58" with countdown wording nearby (cart reservation timers). Clock times ("10:30 am") are excluded.
+  m = t.match(/\b(\d{1,2}):([0-5]\d)\b(?!\s*(?:am|pm|:))/);
+  if (m && /\b(left|remaining|reserved|expires?|ends?|ending|hurry|checkout|min|mins|minutes)\b/.test(t)) return Number(m[1]) * 60 + Number(m[2]);
   return null;
 }
 

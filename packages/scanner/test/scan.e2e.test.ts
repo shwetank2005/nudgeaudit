@@ -44,7 +44,7 @@ describe("scanStore on a fixture store with known dark patterns", () => {
     expect(status("false_urgency")).toBe("fix"); // viewer counter + resetting timer
     expect(status("confirm_shaming")).toBe("fix");
     expect(status("basket_sneaking")).toBe("fix"); // pre-ticked shipping protection
-    expect(status("interface_interference")).toBe("fix"); // pre-ticked WhatsApp consent
+    expect(status("interface_interference")).toBe("review"); // pre-ticked WhatsApp consent
     expect(status("drip_pricing")).toBe("fix"); // convenience fee only in cart
     expect(status("prior_price")).toBe("review");
     expect(status("grievance_officer")).toBe("fix");
@@ -58,10 +58,10 @@ describe("scanStore on a fixture store with known dark patterns", () => {
     expect(r.band).toBe("high_risk");
   });
 
-  it("does not report a closed drawer or a declinable cookie banner as a pop-up without a close button", () => {
-    const noClose = r.findings.filter((f) => /no visible close button/.test(f.title));
-    expect(noClose.some((f) => /cart drawer|cookies/i.test(f.evidence))).toBe(false);
-    expect(noClose.some((f) => /15% off/.test(f.evidence))).toBe(true); // the real one still counts
+  it("does not report a closed drawer, a declinable cookie banner or a pop-up with a decline button as having no way out", () => {
+    const noClose = r.findings.filter((f) => /no way to close it|only closes with the Escape key/.test(f.title));
+    // The 15% pop-up has a (guilt-tripping) decline button, so it is a confirm-shaming finding, not a trap.
+    expect(noClose).toHaveLength(0);
   });
 
   it("catches the evergreen countdown", () => {

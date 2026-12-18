@@ -29,7 +29,7 @@ export const PATTERNS: PatternInfo[] = [
   { name: "Subscription trap", description: "Cancellation that is hard or hidden, or card details demanded for a free trial.", publicScan: "paid", note: "Cancellation sits behind a login; checked in the paid audit with your help" },
   { name: "Interface interference", description: "Pop-ups with tiny or missing close buttons, faint “No” options and pre-ticked consent boxes.", publicScan: "partial", note: "Faint “No” buttons are checked in the paid audit" },
   { name: "Bait and switch", description: "Advertising one product or price and delivering another.", publicScan: "paid", note: "Checked in the paid audit" },
-  { name: "Drip pricing", description: "Platform, convenience or handling fees that appear only in the cart or at checkout.", publicScan: "yes" },
+  { name: "Drip pricing", description: "Platform, convenience or handling fees that appear only in the cart.", publicScan: "partial", note: "Fees added at checkout or payment are not tested" },
   { name: "Disguised advertisement", description: "Sponsored content made to look like organic listings or reviews.", publicScan: "yes" },
   { name: "Nagging", description: "Pop-ups that come back after being closed, and notification or app-download prompts on arrival.", publicScan: "yes" },
   { name: "Trick question", description: "Double negatives and confusing wording on consent boxes.", publicScan: "yes" },

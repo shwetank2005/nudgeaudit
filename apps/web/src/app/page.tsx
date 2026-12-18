@@ -259,7 +259,7 @@ function Comparison() {
     ["How it checks", "You answer yes/no questions", "A bot walks your real pages on desktop and mobile"],
     ["Evidence", "None", "Dated screenshot for each finding"],
     ["Other 1 January duties", "Partial", "Prior price, grievance officer, origin, business details"],
-    ["Platforms", "Usually Shopify only", "Shopify, WooCommerce, custom, third-party checkouts"],
+    ["Platforms", "Usually Shopify only", "Shopify, WooCommerce and custom sites, up to the cart"],
     ["Certificate", "Generic badge", "Public page with date, scope, method and limits"],
     ["After the fix", "Nothing", "Re-scan confirms the fix"],
   ];
@@ -480,7 +480,7 @@ function Faq() {
       "Will your bot place orders or change anything on my store?",
       "No. It only reads public pages, adds one item to a cart in its own browser session, and is blocked in code from opening checkout or payment pages. It respects robots.txt and waits between page loads. Nothing it does is visible to your customers.",
     ],
-    ["Which platforms do you support?", "Any public website. Shopify and WooCommerce stores get extra checks through their standard cart data. Custom builds and third-party checkouts such as GoKwik and Shiprocket are supported too."],
+    ["Which platforms do you support?", "Any public website. Shopify and WooCommerce stores get extra checks through their standard cart data, including stores that use GoKwik or Shiprocket checkout. We check every page up to the cart; we never enter checkout or payment, so those steps are not tested. Coverage on custom-built sites varies."],
     [
       "Why are some patterns marked “not checked”?",
       "Some patterns, such as SaaS billing traps or cancellation flows, live behind a login, so a scan from outside can't see them. We say so in the report rather than marking them as passed. The paid audit covers more of these with your help.",

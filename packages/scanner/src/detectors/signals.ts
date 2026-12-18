@@ -12,6 +12,10 @@ export interface ModalSignal {
   text: string;
   closeMark: string | null;
   closeSize: { w: number; h: number } | null;
+  /** A visible control that is not a close button but still lets the visitor move on (e.g. "Men" / "Women"). */
+  otherExitMark?: string | null;
+  /** Covers the middle of the viewport; bars and toasts at an edge do not. */
+  blocksCenter?: boolean;
   asksContact: boolean;
 }
 

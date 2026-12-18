@@ -9,6 +9,8 @@ import {
   findingsFromSignals,
   GRIEVANCE_TEXT,
   grievanceCandidates,
+  entityFromText,
+  htmlToText,
   isMarketingPopup,
   popupSignature,
   rankFindings,
@@ -17,7 +19,7 @@ import {
   type DraftFinding,
 } from "./analyze.js";
 import { collectSignals, readMarkedText, type ModalSignal, type Signals } from "./detectors/signals.js";
-import { isCheckoutUrl, isPublicHost, normalizeStoreUrl } from "./guard.js";
+import { isCheckoutUrl, isPaymentAsset, isPublicHost, normalizeStoreUrl } from "./guard.js";
 import { BOT_NAME, loadRobots, type RobotsPolicy } from "./robots.js";
 import { captureFinding } from "./screenshot.js";
 import { judgeTimer, parseCountdownSeconds, timerReset, type TimerVerdict } from "./timer.js";
@@ -37,6 +39,8 @@ export interface ScanOptions {
   maxPerCheck?: number;
   /** Aborting closes the open browser context; the scan then finishes with an error. */
   signal?: AbortSignal;
+  /** Page load timeout in ms (one retry follows a timeout). Default 30 s, or NA_PAGE_TIMEOUT_MS. */
+  pageTimeoutMs?: number;
 }
 
 const DESKTOP_UA =
@@ -44,6 +48,13 @@ const DESKTOP_UA =
 
 const MAX_FINDINGS_PER_CHECK = 3;
 const TIMER_RECHECK_MS = 2500;
+
+/** Bot-protection and block pages. Scoring one of these would score the wall, not the store. */
+const BLOCK_PAGE = /\b(access denied|access to this page has been denied|bots? (are|is) (not allowed|prohibited|not permitted)|automated (access|requests?|traffic)|are you a (robot|human)|verify (that )?you are (a )?human|checking (if the site connection is secure|your browser)|just a moment|attention required|request (blocked|rejected)|you have been blocked|unusual traffic|captcha|ddos protection)\b/i;
+
+export function looksLikeBlockPage(title: string, text: string): boolean {
+  return text.length < 2500 && (BLOCK_PAGE.test(title) || BLOCK_PAGE.test(text));
+}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -163,7 +174,9 @@ class StoreScan {
       const req = route.request();
       const u = req.url();
       if (u.startsWith("data:") || u.startsWith("blob:")) return route.continue();
-      if (isCheckoutUrl(u)) return route.abort("blockedbyclient");
+      // Checkout widgets (GoKwik, Shiprocket) load their scripts from payment hosts; the side cart
+      // and pop-ups they draw are in scope. Pages, frames and any POST to those hosts stay blocked.
+      if (isCheckoutUrl(u) && !isPaymentAsset(u, req.method(), req.resourceType())) return route.abort("blockedbyclient");
       if (req.resourceType() === "media") return route.abort("blockedbyclient");
       let host: string;
       try {
@@ -218,7 +231,8 @@ class StoreScan {
    * Shopify rate-limits bursts, and a second try a few seconds later usually works.
    */
   private async gotoWithRetry(page: Page, url: string) {
-    const go = () => page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    const timeout = this.opts.pageTimeoutMs ?? (Number(process.env.NA_PAGE_TIMEOUT_MS) || 30_000);
+    const go = () => page.goto(url, { waitUntil: "domcontentloaded", timeout });
     let res: Awaited<ReturnType<Page["goto"]>> = null;
     try {
       res = await go();
@@ -272,6 +286,12 @@ class StoreScan {
         // Follow redirects such as brand.in -> www.brand.in.
         this.origin = new URL(page.url()).origin;
       }
+      if (viewport === "desktop") {
+        const head = await page
+          .evaluate(() => ({ title: document.title, text: (document.body?.innerText ?? "").replace(/\s+/g, " ").trim() }))
+          .catch(() => ({ title: "", text: "" }));
+        if (looksLikeBlockPage(head.title, head.text)) throw new Error("The site showed a bot-protection or block page, so it was not scanned.");
+      }
       let home = await this.processPage(page, "home", viewport, dismissed);
       if (viewport === "desktop") {
         const shop = storeSubdomain(home.links, home.siblingLinks);
@@ -289,7 +309,7 @@ class StoreScan {
         }
         this.platform = await this.detectPlatform(page, home);
       }
-      if (!this.grievanceFound) await this.lookForGrievancePage(page, home);
+      if (viewport === "desktop") await this.lookForDisclosures(page, home);
 
       // Collection (full mode, desktop) or as a stepping stone to find a product.
       let productUrl = this.productUrl ?? (await this.findProductUrl(page, home));
@@ -381,7 +401,14 @@ class StoreScan {
 
     const fresh = drafts.filter((d) => this.accept(d));
     // Pop-up findings first, while the pop-up is still on screen.
-    for (const d of fresh.filter((d) => d.modal)) await this.record(page, d, kind, viewport);
+    for (const d of fresh.filter((d) => d.modal)) {
+      const f = await this.record(page, d, kind, viewport);
+      if (d.escapeTest && (await this.closesWithEscape(page, d.escapeTest))) {
+        f.severity = "review";
+        f.confidence = 0.4;
+        f.title = `A pop-up on the ${kind === "home" ? "home page" : `${kind} page`} has no close button; it only closes with the Escape key, which phone users do not have`;
+      }
+    }
     await this.dismissPopups(page, sig.modals, dismissed);
     for (const d of fresh.filter((d) => !d.modal)) await this.record(page, d, kind, viewport);
     return sig;
@@ -390,7 +417,8 @@ class StoreScan {
   private timerResetDrafts(sig: Signals, kind: PageKind, verdicts: Record<string, TimerVerdict>): DraftFinding[] {
     const out: DraftFinding[] = [];
     for (const t of sig.timers) {
-      if (verdicts[t.mark] !== "ticking") continue;
+      // A frozen "20:00 left" that shows the same value to every new visitor also counts.
+      if (verdicts[t.mark] !== "ticking" && verdicts[t.mark] !== "static") continue;
       const seconds = parseCountdownSeconds(t.text);
       if (seconds == null) continue;
       const now = { seconds, at: Date.now() };
@@ -424,7 +452,22 @@ class StoreScan {
     return true;
   }
 
-  private async record(page: Page, d: DraftFinding, kind: PageKind, viewport: Viewport) {
+  /** Presses Escape and reports whether the marked pop-up went away. */
+  private async closesWithEscape(page: Page, mark: string): Promise<boolean> {
+    await page.keyboard.press("Escape").catch(() => undefined);
+    await sleep(600);
+    return page
+      .evaluate((m) => {
+        const el = document.querySelector(`[data-na-mark="${m}"]`) as HTMLElement | null;
+        if (!el) return true;
+        const r = el.getBoundingClientRect();
+        const st = getComputedStyle(el);
+        return r.width < 2 || r.height < 2 || st.display === "none" || st.visibility === "hidden" || parseFloat(st.opacity) < 0.1;
+      }, mark)
+      .catch(() => false);
+  }
+
+  private async record(page: Page, d: DraftFinding, kind: PageKind, viewport: Viewport): Promise<Finding> {
     const n = this.findings.length + 1;
     const id = `f${String(n).padStart(2, "0")}`;
     const rel = `shots/${id}.jpg`;
@@ -442,6 +485,7 @@ class StoreScan {
       confidence: d.confidence,
       ...(ok ? { screenshot: rel } : {}),
     });
+    return this.findings.at(-1)!;
   }
 
   private async dismissPopups(page: Page, modals: ModalSignal[], dismissed: Set<string>) {
@@ -551,19 +595,26 @@ class StoreScan {
     }
   }
 
-  private async lookForGrievancePage(page: Page, home: Signals) {
-    // Many stores keep it on the contact, privacy or terms page rather than the footer.
-    for (const url of grievanceCandidates(home.links)) {
+  /**
+   * Grievance officer and Rule 4(2) entity details often sit on the contact, privacy,
+   * terms or about page rather than the footer. Reads those pages (no browser) until both are found.
+   */
+  private async lookForDisclosures(page: Page, home: Signals) {
+    const entityDone = () => this.entity.legalName && this.entity.address && this.entity.contact;
+    for (const url of grievanceCandidates(home.links, 8)) {
+      if (this.grievanceFound && entityDone()) return;
       if (!this.robots.isAllowed(url)) continue;
       await this.politeWait();
-      const found = await page.context().request
+      const text = await page.context().request
         .get(url, { timeout: 15_000, maxRedirects: 3 })
-        .then(async (r) => r.ok() && GRIEVANCE_TEXT.test((await r.text()).replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ")))
-        .catch(() => false);
-      if (found) {
-        this.grievanceFound = true;
-        return;
-      }
+        .then(async (r) => (r.ok() ? htmlToText(await r.text()) : ""))
+        .catch(() => "");
+      if (!text) continue;
+      if (GRIEVANCE_TEXT.test(text.replace(/\s+/g, " "))) this.grievanceFound = true;
+      const e = entityFromText(text);
+      this.entity.legalName ||= e.legalName;
+      this.entity.address ||= e.address;
+      this.entity.contact ||= e.contact;
     }
   }
 
@@ -632,6 +683,8 @@ class StoreScan {
     if (!cart) return [];
     const out: DraftFinding[] = [];
     for (const item of cart.items) {
+      // A free gift (₹0) added by an offer costs the shopper nothing; not basket sneaking.
+      if (item.variant_id !== variantId && item.final_line_price === 0) continue;
       const extra = item.variant_id !== variantId;
       const moreQty = item.variant_id === variantId && item.quantity > 1;
       if (!extra && !moreQty) continue;

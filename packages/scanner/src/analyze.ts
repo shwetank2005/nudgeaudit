@@ -1,6 +1,6 @@
 import { CATALOGUE } from "./catalogue.js";
 import type { Signals } from "./detectors/signals.js";
-import type { TimerVerdict } from "./timer.js";
+import { parseCountdownSeconds, type TimerVerdict } from "./timer.js";
 import type { CheckId, CheckResult, Finding, PageKind, ScanResult, Severity, Viewport } from "./types.js";
 
 /** A finding before it has an id and a screenshot. `mark` points at the element to capture. */
@@ -13,6 +13,10 @@ export interface DraftFinding {
   mark?: string;
   /** Needs the pop-up on screen, so capture before pop-ups are dismissed. */
   modal?: boolean;
+  /** Findings with the same key are one finding, however the text differs (e.g. one timer seen on several pages). */
+  dedupe?: string;
+  /** For pop-ups with no way out: the scan presses Escape and downgrades the finding if that closes it. */
+  escapeTest?: string;
 }
 
 export interface PageContext {
@@ -55,6 +59,8 @@ const FORCED = /\b(sign ?up|log ?in|login|sign in|register|create an account|dow
 export const FORCED_TEXT = /\b((log ?in|login|sign ?in|sign ?up|register)\s+to\s+(see|view|unlock)\s+(the\s+)?(price|prices|offer)|(only|exclusively)\s+(available\s+)?on\s+(our|the)\s+app|download\s+(the|our)\s+app\s+to\s+(buy|order|purchase|continue))\b/i;
 const MARKETING_POPUP = /\b(\d+\s?% off|discount|coupon|code|offer|unlock|sign ?up|subscribe|join|newsletter|first order|spin|win)\b/i;
 
+const COUNTDOWN_WORDS = /\b(left|remaining|reserved|expires?|ends?|ending|hurry|checkout)\b/i;
+
 function cap(s: string, n = 140): string {
   return s.length > n ? `${s.slice(0, n - 1)}…` : s;
 }
@@ -86,6 +92,7 @@ export function findingsFromSignals(
         evidence: cap(u.text),
         confidence: 0.45,
         mark: u.mark,
+        dedupe: "false_urgency|hurry",
       });
     }
   }
@@ -93,20 +100,26 @@ export function findingsFromSignals(
   // False urgency: countdown timers. A ticking timer is flagged for review; a reset is confirmed in scan.ts.
   for (const t of sig.timers) {
     const v = timerVerdicts[t.mark] ?? "unknown";
-    if (v === "static") continue; // probably a date or a phone number, not a countdown
+    // A static number is usually a date or a phone number, unless it says time is running out.
+    if (v === "static" && !(COUNTDOWN_WORDS.test(t.text) && parseCountdownSeconds(t.text) != null)) continue;
     out.push({
       check: "false_urgency",
       severity: "review",
-      title: `Countdown timer on the ${where}; it must match a real sale end time`,
+      title:
+        v === "static"
+          ? `A countdown on the ${where} shows time running out but does not move; confirm the deadline is real`
+          : `Countdown timer on the ${where}; it must match a real sale end time`,
       evidence: cap(t.text),
-      confidence: v === "ticking" ? 0.75 : 0.4,
+      confidence: v === "ticking" ? 0.75 : 0.45,
       mark: t.mark,
+      dedupe: "false_urgency|countdown",
     });
   }
 
   // False scarcity is part of false urgency in the 2023 Guidelines.
   for (const s of sig.scarcity.slice(0, 2)) {
     out.push({
+      dedupe: "false_urgency|scarcity",
       check: "false_urgency",
       severity: "review",
       title: /voucher|coupon|gift card/i.test(s.text)
@@ -240,17 +253,21 @@ export function findingsFromSignals(
         modal: true,
       });
     }
-    if (!m.closeMark) {
+    // Only a pop-up that covers the middle of the screen and offers nothing but "share your
+    // details / sign up / install" counts. Choosers, consent answers, "Continue in web" and
+    // "Go back" are all ways out. The scan then tries Escape before calling it a "fix".
+    if (!m.closeMark && !m.otherExitMark && m.blocksCenter !== false) {
       out.push({
         check: "interface_interference",
         severity: "fix",
-        title: `A pop-up on the ${where} has no visible close button`,
+        title: `A pop-up on the ${where} has no way to close it except signing up or sharing details`,
         evidence: cap(m.text),
         confidence: 0.7,
         mark: m.mark,
         modal: true,
+        escapeTest: m.mark,
       });
-    } else if (m.closeSize && m.closeSize.w < 20 && m.closeSize.h < 20) {
+    } else if (m.closeMark && m.closeSize && m.closeSize.w < 20 && m.closeSize.h < 20) {
       out.push({
         check: "interface_interference",
         severity: "review",
@@ -313,10 +330,13 @@ export function popupSignature(text: string): string {
   return text.toLowerCase().replace(/\d+/g, "#").replace(/\s+/g, " ").slice(0, 80);
 }
 
+/** Offer copy that mentions a fee ("Pay online, save the COD fee", "Use code X for free COD") is not a fee line. */
+const FEE_PROMO = /\b(coupon|code|% off|₹\s?\d+\s*off|discount|save|saving|prepaid|pay online|free|waived?|no\s+(extra\s+)?(cod|convenience|platform|handling)\s+(fee|charge)s?|avoid)\b/i;
+
 /** Fee lines on the cart that the product page never mentioned = drip pricing. */
 export function dripPricing(cartFees: { mark: string; text: string }[], productText: string | null): DraftFinding[] {
   const out: DraftFinding[] = [];
-  for (const f of cartFees.slice(0, 2)) {
+  for (const f of cartFees.filter((x) => !FEE_PROMO.test(x.text)).slice(0, 2)) {
     const name = f.text.match(/\b(platform|convenience|handling|packaging|processing|service|payment|gateway|cod|cash on delivery|small cart|surge|order processing)\s+(fee|fees|charge|charges)\b/i)?.[0];
     const disclosed = name && productText ? productText.toLowerCase().includes(name.toLowerCase()) : false;
     out.push({
@@ -405,7 +425,8 @@ export function scoreChecks(checks: CheckResult[]): Pick<ScanResult, "score" | "
 }
 
 /** Same check and same wording (numbers ignored) = same finding, even across pages and viewports. */
-export function dedupeKey(f: { check: CheckId; evidence: string }): string {
+export function dedupeKey(f: { check: CheckId; evidence: string; dedupe?: string }): string {
+  if (f.dedupe) return f.dedupe;
   return `${f.check}|${f.evidence.toLowerCase().replace(/\d+/g, "#").replace(/\s+/g, " ").slice(0, 60)}`;
 }
 
@@ -418,9 +439,32 @@ export function rankFindings(findings: Finding[]): Finding[] {
 
 // ---- Discovery helpers (pure, so they can be unit-tested) -------------------
 
-/** Text that names a grievance contact. Stores word it many ways. */
+/** Text that names a grievance contact. Stores word it many ways, or just publish grievance@brand.in. */
 export const GRIEVANCE_TEXT =
-  /grievance\s*(officer|redressal|redress|addressal|cell|contact|handling|mechanism)|for\s+(any\s+)?grievances?\b|nodal\s+officer/i;
+  /grievance\s*(officer|redressal|redress|addressal|cell|contact|handling|mechanism)|for\s+(any\s+)?grievances?\b|nodal\s+officer|\bgrievances?[\w.+-]*@[\w-]+\.[\w.]+/i;
+
+/** Rule 4(2) details in a page's text. Keep in step with the entity block in detectors/inpage.js. */
+export function entityFromText(t: string): { legalName: boolean; address: boolean; contact: boolean } {
+  return {
+    legalName:
+      /(private\s+limited|pvt\.?\s*ltd|\bllp\b)/i.test(t) ||
+      /\b[A-Z][\w&'-]+\s+(Limited|Ltd\.?|LIMITED|LTD\.?)(?=\s*($|[\n,.;)|©]|\s+(CIN|GST|All rights|\d)))/m.test(t),
+    address: /\b[1-9]\d{2}\s?\d{3}\b/.test(t) && /\b(india|road|rd\.?|street|nagar|sector|floor|plot|marg|lane|colony|layout)\b/i.test(t),
+    contact: /(\+91[\s-]?)?\b[6-9]\d{4}[\s-]?\d{5}\b|\b1800[\s-]?\d{3}[\s-]?\d{4}\b|[\w.+-]+@[\w-]+\.[\w.]+/.test(t),
+  };
+}
+
+/** Visible-ish text of an HTML document fetched without a browser (tags, scripts and styles removed). */
+export function htmlToText(html: string): string {
+  return html
+    .replace(/<(script|style|noscript)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<br\s*\/?>|<\/(p|div|li|tr|h\d|section|footer)>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&#64;|&commat;/g, "@")
+    .replace(/[ \t]+/g, " ");
+}
 
 /**
  * Pages most likely to name a grievance officer come first: a grievance page,

@@ -1,0 +1,113 @@
+// Rules changed after the 18 Dec hand-check of 21 overnight-batch stores.
+import { describe, expect, it } from "vitest";
+import { dedupeKey, dripPricing, entityFromText, findingsFromSignals, GRIEVANCE_TEXT, htmlToText } from "../src/analyze.js";
+import type { Signals } from "../src/detectors/signals.js";
+import { isCheckoutUrl, isPaymentAsset } from "../src/guard.js";
+import { looksLikeBlockPage } from "../src/scan.js";
+import { judgeTimer, parseCountdownSeconds, timerReset } from "../src/timer.js";
+
+const base: Signals = {
+  url: "https://x.in/",
+  title: "",
+  platform: "shopify",
+  urgency: [],
+  timers: [],
+  scarcity: [],
+  confirmShaming: [],
+  preChecked: [],
+  trickQuestions: [],
+  modals: [],
+  struckPrices: [],
+  fees: [],
+  sponsored: [],
+  malware: [],
+  grievance: { found: false, text: null, href: null },
+  countryOfOrigin: { found: false, text: null },
+  links: [],
+  siblingLinks: [],
+  bodyTextSample: "",
+};
+const ctx = { page: "home" as const, viewport: "desktop" as const, url: "https://x.in/" };
+const modal = (o: Partial<Signals["modals"][number]>) => ({ mark: "m", text: "Get 10% off your first order", closeMark: null, closeSize: null, asksContact: true, ...o });
+
+describe("pop-ups without a close button", () => {
+  it("does not flag a pop-up with another way out (chooser, Continue in web)", () => {
+    const f = findingsFromSignals({ ...base, modals: [modal({ otherExitMark: "x", blocksCenter: true })] }, ctx);
+    expect(f.filter((x) => x.check === "interface_interference")).toHaveLength(0);
+  });
+  it("does not flag a bar or toast that leaves the middle of the screen free", () => {
+    const f = findingsFromSignals({ ...base, modals: [modal({ otherExitMark: null, blocksCenter: false })] }, ctx);
+    expect(f.filter((x) => x.check === "interface_interference")).toHaveLength(0);
+  });
+  it("flags a centred sign-up wall with no way out, and asks the scan to try Escape", () => {
+    const f = findingsFromSignals({ ...base, modals: [modal({ otherExitMark: null, blocksCenter: true })] }, ctx);
+    const ii = f.filter((x) => x.check === "interface_interference");
+    expect(ii).toHaveLength(1);
+    expect(ii[0]!.severity).toBe("fix");
+    expect(ii[0]!.escapeTest).toBe("m");
+  });
+});
+
+describe("countdowns", () => {
+  it("parses two-part cart timers but not clock times", () => {
+    expect(parseCountdownSeconds("20:00 min left to checkout")).toBe(1200);
+    expect(parseCountdownSeconds("Cart reserved for 09:58")).toBe(598);
+    expect(parseCountdownSeconds("Open 10:30 am")).toBeNull();
+    expect(parseCountdownSeconds("Version 10:30")).toBeNull();
+  });
+  it("treats a frozen countdown that every visitor sees as a reset", () => {
+    expect(judgeTimer("20:00 min left to checkout", "20:00 min left to checkout", 2500)).toBe("static");
+    expect(timerReset({ seconds: 1200, at: 0 }, { seconds: 1200, at: 90_000 })).toBe(true);
+  });
+  it("keeps a frozen countdown with 'left' wording as a review finding", () => {
+    const f = findingsFromSignals({ ...base, timers: [{ mark: "t", text: "20:00 min left to checkout" }] }, ctx, { t: "static" });
+    expect(f).toHaveLength(1);
+  });
+  it("drops a static number without countdown wording", () => {
+    const f = findingsFromSignals({ ...base, timers: [{ mark: "t", text: "Since 10:30:00" }] }, ctx, { t: "static" });
+    expect(f).toHaveLength(0);
+  });
+  it("counts one timer once across pages and layouts", () => {
+    const a = findingsFromSignals({ ...base, timers: [{ mark: "a", text: "Sale ends in 02:10:05" }] }, ctx, { a: "ticking" })[0]!;
+    const b = findingsFromSignals({ ...base, timers: [{ mark: "b", text: "02 Hrs 10 Min 01 Sec" }] }, { ...ctx, page: "product" }, { b: "ticking" })[0]!;
+    expect(dedupeKey(a)).toBe(dedupeKey(b));
+  });
+});
+
+describe("disclosures on policy pages", () => {
+  it("finds a grievance email address", () => {
+    expect(GRIEVANCE_TEXT.test("Write to grievance@cleardekho.com")).toBe(true);
+  });
+  it("reads entity details from a contact page", () => {
+    const t = htmlToText("<footer><p>Acme Retail Private Limited</p><p>12, 4th Cross, Indiranagar, Bengaluru 560038, India</p><p>care&#64;acme.in</p></footer>");
+    expect(entityFromText(t)).toEqual({ legalName: true, address: true, contact: true });
+  });
+  it("does not take 'Limited stock' or 'Limited Edition' for a company name", () => {
+    expect(entityFromText("Limited stock! Shop our Limited Edition range").legalName).toBe(false);
+    expect(entityFromText("© 2026 Acme Brands Limited. All rights reserved").legalName).toBe(true);
+  });
+});
+
+describe("cart fees", () => {
+  it("ignores offer copy that mentions a COD fee", () => {
+    expect(dripPricing([{ mark: "a", text: "Pay online and save the COD fee" }], "")).toHaveLength(0);
+    expect(dripPricing([{ mark: "a", text: "Use code PREPAID for no COD charges" }], "")).toHaveLength(0);
+    expect(dripPricing([{ mark: "a", text: "Convenience fee ₹49" }], "")).toHaveLength(1);
+  });
+});
+
+describe("guard", () => {
+  it("lets checkout widget scripts load but never their pages or POSTs", () => {
+    expect(isPaymentAsset("https://pdp.gokwik.co/build/gk.js", "GET", "script")).toBe(true);
+    expect(isPaymentAsset("https://fastrr-boost-ui.pickrr.com/x.js", "GET", "script")).toBe(true);
+    expect(isPaymentAsset("https://pdp.gokwik.co/v3/checkout", "GET", "document")).toBe(false);
+    expect(isPaymentAsset("https://api.gokwik.co/v1/order", "POST", "fetch")).toBe(false);
+    expect(isPaymentAsset("https://pdp.gokwik.co/checkout/x.js", "GET", "script")).toBe(false);
+    expect(isCheckoutUrl("https://checkout.shopflo.co/x")).toBe(true);
+  });
+  it("recognises bot-protection pages", () => {
+    expect(looksLikeBlockPage("Access denied", "Bots are prohibited on this site.")).toBe(true);
+    expect(looksLikeBlockPage("Just a moment...", "Checking your browser")).toBe(true);
+    expect(looksLikeBlockPage("Acme | Home", "Shop kurtas, sarees and more. ".repeat(200))).toBe(false);
+  });
+});

@@ -71,7 +71,22 @@ const CHECKOUT = [
   /\/(cart\/)?(proceed|payment|pay)(\/|$|\?)/i,
   /\/orders?\/(new|place)/i,
 ];
-const PAYMENT_HOSTS = /(^|\.)(gokwik\.co|fastrr\.com|shiprocket\.(in|co)|razorpay\.com|cashfree\.com|payu\.in|paytm\.(in|com)|phonepe\.com|juspay\.in|simpl\.in|zecpe\.com|breeze\.in|checkout\.shopify\.com|shop\.app|pay\.shopify\.com)$/i;
+const PAYMENT_HOSTS = /(^|\.)(gokwik\.co|fastrr\.com|pickrr\.com|shiprocket\.(in|co)|shopflo\.(co|com|in)|razorpay\.com|cashfree\.com|payu\.in|paytm\.(in|com)|phonepe\.com|juspay\.in|simpl\.in|getsimpl\.com|zecpe\.com|breeze\.in|checkout\.shopify\.com|shop\.app|pay\.shopify\.com)$/i;
+
+/**
+ * A static file or read-only API call from a payment host (a GoKwik or Shiprocket widget script,
+ * its stylesheet or images). Allowed so the store's side cart renders as shoppers see it.
+ * Documents, frames and anything other than GET stay blocked.
+ */
+export function isPaymentAsset(u: string, method: string, resourceType: string): boolean {
+  try {
+    const url = new URL(u);
+    if (!PAYMENT_HOSTS.test(url.hostname) || CHECKOUT.some((re) => re.test(url.pathname))) return false;
+    return method === "GET" && ["script", "stylesheet", "image", "font", "fetch", "xhr"].includes(resourceType);
+  } catch {
+    return false;
+  }
+}
 
 export function isCheckoutUrl(u: string): boolean {
   try {
