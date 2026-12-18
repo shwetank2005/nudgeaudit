@@ -99,6 +99,20 @@ describe("second-round fixes", () => {
   });
 });
 
+describe("third-round fixes", () => {
+  it("only reads label-first when the label really comes first", () => {
+    expect(parseCountdownSeconds("02 Hours 13 Mins 45 Secs 10 items left")).toBe(2 * 3600 + 13 * 60 + 45);
+    expect(parseCountdownSeconds("01 Hours 40 Min 54 Sec 0 items")).toBe(3600 + 40 * 60 + 54);
+    expect(parseCountdownSeconds("04 Days : 01 Hrs : 25 Mins : 29 Secs")).toBe(4 * 86400 + 3600 + 25 * 60 + 29);
+    expect(parseCountdownSeconds("Days 0 Hours 9 Minutes 28 Seconds 52")).toBe(9 * 3600 + 28 * 60 + 52);
+    expect(parseCountdownSeconds("Sale ends in 00:15:00")).toBe(900);
+  });
+  it("does not call a coupon toast with nothing to press a sign-up wall", () => {
+    const f = findingsFromSignals({ ...base, modals: [modal({ text: "₹250 saved with SAVE250", asksContact: false, hasCommit: false, otherExitMark: null, blocksCenter: true })] }, ctx);
+    expect(f.filter((x) => x.check === "interface_interference")).toHaveLength(0);
+  });
+});
+
 describe("disclosures on policy pages", () => {
   it("finds a grievance email address", () => {
     expect(GRIEVANCE_TEXT.test("Write to grievance@cleardekho.com")).toBe(true);

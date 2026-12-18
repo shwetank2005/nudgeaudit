@@ -128,6 +128,9 @@ class StoreScan {
       entity: this.entity,
       addedToCart: this.addedToCart,
       modalsSeen: this.modalsSeen,
+      timerRepeatMissed:
+        this.opts.mode === "full" &&
+        [...this.timerFirstSeen.keys()].some((k) => !this.pages.some((p) => p.viewport === "mobile" && p.kind === k && p.ok)),
     });
     const scored = scoreChecks(checks);
     const result: ScanResult = {
@@ -166,6 +169,14 @@ class StoreScan {
     });
     ctx.setDefaultTimeout(15_000);
     // Count notification-permission prompts the page fires on its own (nagging). Always answer "default".
+    // Checkout widgets (GoKwik's side cart) draw inside shadow DOM. Keep every shadow root
+    // open so the detectors can read it like the rest of the page.
+    await ctx.addInitScript(() => {
+      const orig = Element.prototype.attachShadow;
+      Element.prototype.attachShadow = function (init: ShadowRootInit) {
+        return orig.call(this, { ...init, mode: "open" });
+      };
+    });
     await ctx.addInitScript(() => {
       const w = window as unknown as { __naNotificationRequests?: number; Notification?: { requestPermission?: unknown } };
       w.__naNotificationRequests = 0;
@@ -253,6 +264,12 @@ class StoreScan {
       this.log(`${String(e).split("\n")[0]} on ${url}, retrying once`);
       await sleep(4000);
     }
+    this.lastNavAt = Date.now();
+    const second = await go();
+    if (second?.status() !== 429) return second;
+    // Shopify often rate-limits a second burst too. One longer pause, then give up.
+    this.log(`HTTP 429 again on ${url}, waiting 25s`);
+    await sleep(25_000);
     this.lastNavAt = Date.now();
     return go();
   }
@@ -465,7 +482,13 @@ class StoreScan {
     await sleep(600);
     return page
       .evaluate((m) => {
-        const el = document.querySelector(`[data-na-mark="${m}"]`) as HTMLElement | null;
+        const find = (root: Document | ShadowRoot): HTMLElement | null => {
+          const hit = root.querySelector(`[data-na-mark="${m}"]`) as HTMLElement | null;
+          if (hit) return hit;
+          for (const e of Array.from(root.querySelectorAll("*"))) if (e.shadowRoot) { const h = find(e.shadowRoot); if (h) return h; }
+          return null;
+        };
+        const el = find(document);
         if (!el) return true;
         const r = el.getBoundingClientRect();
         const st = getComputedStyle(el);
@@ -546,9 +569,10 @@ class StoreScan {
         .evaluate(async () => {
           try {
             const r = await fetch("/products.json?limit=20", { headers: { accept: "application/json" } });
-            const j = (await r.json()) as { products: { handle: string; variants: { available?: boolean }[] }[] };
+            const j = (await r.json()) as { products: { handle: string; variants: { available?: boolean; price?: string }[] }[] };
             // Gift cards have no country of origin, fees or add-ons worth checking.
-            const real = j.products.filter((x) => !/gift[-_ ]?card|e-?gift|voucher/i.test(x.handle));
+            // Free gifts (₹0) are not what shoppers buy either.
+            const real = j.products.filter((x) => !/gift[-_ ]?card|e-?gift|voucher|free[-_]/i.test(x.handle) && x.variants.some((v) => Number(v.price ?? 1) > 0));
             const p = real.find((x) => x.variants.some((v) => v.available !== false)) ?? real[0] ?? j.products[0];
             return p?.handle ?? null;
           } catch {

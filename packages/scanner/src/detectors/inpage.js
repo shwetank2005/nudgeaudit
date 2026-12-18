@@ -14,6 +14,33 @@
   var vw = window.innerWidth;
   var vh = window.innerHeight;
 
+  // Open shadow roots (GoKwik's side cart lives in one). The scan forces shadow roots open.
+  var shadowRoots = [];
+  (function collect(root, depth) {
+    if (depth > 5) return;
+    var all = root.querySelectorAll("*");
+    for (var i = 0; i < all.length && i < 20000; i++) {
+      if (all[i].shadowRoot) {
+        shadowRoots.push(all[i].shadowRoot);
+        collect(all[i].shadowRoot, depth + 1);
+      }
+    }
+  })(document, 0);
+  function deepQueryAll(sel) {
+    var res = Array.prototype.slice.call(document.querySelectorAll(sel));
+    for (var i = 0; i < shadowRoots.length; i++) res = res.concat(Array.prototype.slice.call(shadowRoots[i].querySelectorAll(sel)));
+    return res;
+  }
+  function deepQuery(sel) {
+    var r = document.querySelector(sel);
+    if (r) return r;
+    for (var i = 0; i < shadowRoots.length; i++) {
+      r = shadowRoots[i].querySelector(sel);
+      if (r) return r;
+    }
+    return null;
+  }
+
   function mark(el) {
     var existing = el.getAttribute("data-na-mark");
     if (existing) return existing;
@@ -51,9 +78,11 @@
   // be one "message", so a match points at a small, screenshot-able element.
   var blocks = [];
   var seen = new Set();
-  var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  var textRoots = [document.body].concat(shadowRoots);
   var node;
   var count = 0;
+  for (var tr = 0; tr < textRoots.length; tr++) {
+  var walker = document.createTreeWalker(textRoots[tr], NodeFilter.SHOW_TEXT);
   while ((node = walker.nextNode()) && count < 20000) {
     count++;
     if (!node.nodeValue || !node.nodeValue.trim()) continue;
@@ -74,6 +103,7 @@
     if (!text || text.length > 400) continue;
     if (!isVisible(target)) continue;
     blocks.push({ el: target, text: text });
+  }
   }
 
   var out = {
@@ -110,7 +140,7 @@
   // timer or counter built from nested elements is reported once.
   function overlaps(list, el) {
     for (var i = 0; i < list.length; i++) {
-      var other = document.querySelector('[data-na-mark="' + list[i].mark + '"]');
+      var other = deepQuery('[data-na-mark="' + list[i].mark + '"]');
       if (other && (other === el || other.contains(el) || el.contains(other))) return true;
     }
     return false;
@@ -145,13 +175,14 @@
       if (!overlaps(out.urgency, blk.el)) push(out.urgency, blk.el, t, { kind: "social_proof_counter" });
     } else if (RE_HURRY.test(t) && !overlaps(out.urgency, blk.el)) push(out.urgency, blk.el, t, { kind: "hurry_copy" });
     if ((RE_CLOCK.test(t) || RE_DAYS.test(t) || RE_MMSS_LEFT.test(t) || RE_MS_LEFT.test(t) || (RE_ENDS_IN.test(t) && /\d/.test(t))) && !overlaps(out.timers, blk.el)) push(out.timers, blk.el, t);
-    if (RE_SCARCITY.test(t) && !overlaps(out.scarcity, blk.el)) push(out.scarcity, blk.el, t);
+    // "Limited Stock" as a menu or footer link names a collection; it is not a stock claim.
+    if (RE_SCARCITY.test(t) && !overlaps(out.scarcity, blk.el) && !blk.el.closest("nav, footer, header, a, [role='navigation'], [role='menu']")) push(out.scarcity, blk.el, t);
     if (RE_FEE.test(t) && t.length < 200) push(out.fees, blk.el, t);
     if (RE_MALWARE.test(t)) push(out.malware, blk.el, t);
   }
 
   // Timers built from separate digit boxes rarely match as text; catch them by class/id.
-  var timerEls = document.querySelectorAll('[class*="countdown" i], [id*="countdown" i], [class*="timer" i]:not(body):not(html), [data-countdown]');
+  var timerEls = deepQueryAll('[class*="countdown" i], [id*="countdown" i], [class*="timer" i]:not(body):not(html), [data-countdown]');
   for (var te = 0; te < timerEls.length && te < 10; te++) {
     var tel = timerEls[te];
     var ttxt = norm(tel.innerText);
@@ -224,6 +255,8 @@
     var negations = (label.match(/\b(not|don'?t|do not|no|never|uncheck|untick|opt out|unsubscribe)\b/gi) || []).length;
     if (type === "checkbox" && negations >= 2) push(out.trickQuestions, proxy, label);
     if (!checked || !label) continue;
+    // Collection filters ("Men (468)") are ticked because the page is already filtered.
+    if (opts.pageKind === "collection" && (/\(\d+\)\s*$/.test(label) || inp.closest('[class*="filter" i], [id*="filter" i], form[action*="collections" i]'))) continue;
     push(out.preChecked, proxy, label, { inputType: type });
   }
 
@@ -306,6 +339,14 @@
       var cr = closeEl.getBoundingClientRect();
       closeSize = { w: Math.round(cr.width), h: Math.round(cr.height) };
     }
+    var hasCommit = false;
+    var cbtns = md.querySelectorAll('button, a[href], [role="button"], input[type="submit"], input[type="button"]');
+    for (var cb = 0; cb < cbtns.length; cb++) {
+      if (RE_COMMIT.test(norm(cbtns[cb].getAttribute("aria-label") || cbtns[cb].innerText || cbtns[cb].value || "")) && isVisible(cbtns[cb])) {
+        hasCommit = true;
+        break;
+      }
+    }
     var hasPhoneOrEmail = !!md.querySelector('input[type="tel"], input[type="email"], input[name*="phone" i], input[name*="mobile" i], input[name*="email" i]');
     out.modals.push({
       mark: mark(md),
@@ -313,6 +354,7 @@
       closeMark: closeEl ? mark(closeEl) : null,
       closeSize: closeSize,
       otherExitMark: otherExit ? mark(otherExit) : null,
+      hasCommit: hasCommit,
       blocksCenter: blocksCenter,
       asksContact: hasPhoneOrEmail,
     });

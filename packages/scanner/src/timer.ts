@@ -1,13 +1,19 @@
 /** Parses the remaining time shown by a countdown, in seconds. Returns null if it is not a countdown. */
 export function parseCountdownSeconds(text: string): number | null {
   const t = text.toLowerCase();
-  // Label before the number: "Days 0 Hours 9 Minutes 28 Seconds 52".
-  let l = t.match(/(?:days?\s*(\d{1,3})\s*)?(?:hours?|hrs?)\s*(\d{1,2})\s*(?:minutes?|mins?)\s*(\d{1,2})\s*(?:seconds?|secs?)\s*(\d{1,2})/);
-  if (l) return Number(l[1] ?? 0) * 86400 + Number(l[2]) * 3600 + Number(l[3]) * 60 + Number(l[4]);
-  l = t.match(/(?:minutes?|mins?)\s*(\d{1,2})\s*(?:seconds?|secs?)\s*(\d{1,2})/);
-  if (l) return Number(l[1]) * 60 + Number(l[2]);
-  // 02:13:45 or 2h 13m 45s
-  let m = t.match(/(?:(\d{1,3})\s*(?:d|days?)\s*:?\s*)?(\d{1,2})\s*(?::|h\b|hrs?\b|hours?\b)\s*(\d{1,2})\s*(?::|m\b|mins?\b|minutes?\b)\s*(\d{1,2})/);
+  // Label before the number ("Days 0 Hours 9 Minutes 28 Seconds 52") only when the first
+  // number in the text comes after a time label; otherwise "02 Hours 13 Mins 45 Secs 10 items"
+  // would be misread.
+  const labelFirst = /^\D*\b(days?|hours?|hrs?|minutes?|mins?)\s*:?\s*\d/.test(t);
+  if (labelFirst) {
+    let l = t.match(/(?:days?\s*:?\s*(\d{1,3})\s*)?(?:hours?|hrs?)\s*:?\s*(\d{1,2})\s*(?:minutes?|mins?)\s*:?\s*(\d{1,2})\s*(?:seconds?|secs?)\s*:?\s*(\d{1,2})/);
+    if (l) return Number(l[1] ?? 0) * 86400 + Number(l[2]) * 3600 + Number(l[3]) * 60 + Number(l[4]);
+    l = t.match(/(?:minutes?|mins?)\s*:?\s*(\d{1,2})\s*(?:seconds?|secs?)\s*:?\s*(\d{1,2})/);
+    if (l) return Number(l[1]) * 60 + Number(l[2]);
+    return null;
+  }
+  // 02:13:45, 2h 13m 45s, "04 Days : 01 Hrs : 25 Mins : 29 Secs"
+  let m = t.match(/(?:(\d{1,3})\s*(?:d|days?)\b\s*:?\s*)?(\d{1,2})\s*(?::|h\b|hrs?\b|hours?\b)\s*:?\s*(\d{1,2})\s*(?::|m\b|mins?\b|minutes?\b)\s*:?\s*(\d{1,2})/);
   if (m) {
     const [, d, h, mi, s] = m;
     return Number(d ?? 0) * 86400 + Number(h) * 3600 + Number(mi) * 60 + Number(s);

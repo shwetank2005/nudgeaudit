@@ -257,7 +257,9 @@ export function findingsFromSignals(
     // Only a pop-up that covers the middle of the screen and offers nothing but "share your
     // details / sign up / install" counts. Choosers, consent answers, "Continue in web" and
     // "Go back" are all ways out. The scan then tries Escape before calling it a "fix".
-    if (!m.closeMark && !m.otherExitMark && m.blocksCenter !== false) {
+    // A message with nothing to press (a coupon toast such as "₹250 saved") is not a sign-up wall.
+    const asks = m.asksContact || m.hasCommit !== false;
+    if (!m.closeMark && !m.otherExitMark && m.blocksCenter !== false && asks) {
       out.push({
         check: "interface_interference",
         severity: "fix",
@@ -362,6 +364,8 @@ export interface Coverage {
   entity: { legalName: boolean; address: boolean; contact: boolean };
   addedToCart: boolean;
   modalsSeen: number;
+  /** A countdown was seen, but the second-visitor (mobile) visit to that page failed, so a reset could not be tested. */
+  timerRepeatMissed?: boolean;
 }
 
 /** Turns findings plus what we managed to visit into the check table (13 patterns + 4 duties). */
@@ -394,6 +398,10 @@ export function buildChecks(findings: Finding[], cov: Coverage): CheckResult[] {
           ? { check: info.id, name: info.name, status: "review", note: `Could not find the ${missing.join(", ")} on the pages we visited.`, findingIds: [] }
           : pass("Legal name, address and customer-care contact found.");
       }
+      case "false_urgency":
+        return cov.timerRepeatMissed
+          ? notChecked("A countdown was seen, but the repeat visit needed to test whether it restarts was blocked by the site.")
+          : pass();
       case "nagging":
         return cov.modalsSeen > 0 ? pass("Pop-ups did not return after being closed.") : pass("No repeated pop-ups seen.");
       case "grievance_officer":

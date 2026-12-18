@@ -12,6 +12,8 @@ export interface ModalSignal {
   text: string;
   closeMark: string | null;
   closeSize: { w: number; h: number } | null;
+  /** Has a sign-up / submit / install button: it asks the visitor for something. */
+  hasCommit?: boolean;
   /** A visible control that is not a close button but still lets the visitor move on (e.g. "Men" / "Women"). */
   otherExitMark?: string | null;
   /** Covers the middle of the viewport; bars and toasts at an edge do not. */
@@ -60,8 +62,18 @@ export async function collectSignals(page: Page, pageKind: PageKind): Promise<Si
 export async function readMarkedText(page: Page, marks: string[]): Promise<Record<string, string | null>> {
   return page.evaluate((ms) => {
     const res: Record<string, string | null> = {};
+    const find = (root: Document | ShadowRoot, m: string): HTMLElement | null => {
+      const hit = root.querySelector(`[data-na-mark="${m}"]`) as HTMLElement | null;
+      if (hit) return hit;
+      for (const e of Array.from(root.querySelectorAll("*"))) {
+        if (!e.shadowRoot) continue;
+        const h = find(e.shadowRoot, m);
+        if (h) return h;
+      }
+      return null;
+    };
     for (const m of ms) {
-      const el = document.querySelector(`[data-na-mark="${m}"]`) as HTMLElement | null;
+      const el = find(document, m);
       res[m] = el ? (el.innerText || "").replace(/\s+/g, " ").trim() : null;
     }
     return res;
