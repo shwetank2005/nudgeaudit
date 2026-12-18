@@ -551,7 +551,7 @@ function FinalCta() {
         <div className="relative mx-auto max-w-2xl">
           <MonitorSmartphone className="mx-auto size-8 text-accent-bright" />
           <h2 className="mt-6 text-balance text-[2rem] font-semibold leading-[1.1] tracking-[-0.025em] md:text-[2.75rem]">See what a shopper sees on your store</h2>
-          <p className="mt-4 text-lg text-white/75">{site.freeScanOpen ? "Two minutes, free, and no sign-up to see your score." : "Free scans open very soon. Leave your email and we will scan your store first."}</p>
+          <p className="mt-4 text-lg text-white/75">{site.freeScanOpen ? "Two minutes, free, and no sign-up to see your score." : "Free scans open very soon. Write to hello@nudgeaudit.in and we will scan your store first."}</p>
           <ScanForm dark idSuffix="cta" className="mx-auto mt-9 max-w-xl text-left" />
         </div>
       </div>
