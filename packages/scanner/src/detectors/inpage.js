@@ -22,8 +22,10 @@
     return id;
   }
 
+  // Values can be non-strings on some pages (for example SVG className is an SVGAnimatedString).
   function norm(s) {
-    return (s || "").replace(/\s+/g, " ").trim();
+    if (s && typeof s === "object" && typeof s.baseVal === "string") s = s.baseVal;
+    return (s == null ? "" : String(s)).replace(/\s+/g, " ").trim();
   }
 
   function isVisible(el) {
@@ -320,6 +322,14 @@
   var linkSet = new Set();
   for (var x = 0; x < anchors.length && linkSet.size < 400; x++) {
     var href = anchors[x].href;
+    if (typeof href !== "string") {
+      // SVG <a> elements expose href as an SVGAnimatedString.
+      try {
+        href = new URL(anchors[x].getAttribute("href") || "", location.href).href;
+      } catch (e) {
+        continue;
+      }
+    }
     if (!href || href.indexOf(location.origin) !== 0) continue;
     linkSet.add(href.split("#")[0]);
   }
