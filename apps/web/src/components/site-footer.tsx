@@ -16,6 +16,8 @@ const COLS = [
     title: "Company",
     links: [
       { href: "/#partners", label: "Partner programme" },
+      { href: "/contact", label: "Contact" },
+      { href: "/terms", label: "Terms" },
       { href: "/privacy", label: "Privacy" },
       { href: "/bot", label: "About our scanner bot" },
     ],
@@ -34,6 +36,9 @@ export function SiteFooter() {
           <a className="inline-block text-sm font-medium text-ink hover:text-accent" href={`mailto:${site.contactEmail}`}>
             {site.contactEmail}
           </a>
+          <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
+            NudgeAudit is a brand of {site.operator.name} ({site.operator.kind.toLowerCase()}), GSTIN {site.operator.gstin}. {site.operator.address.join(", ")}.
+          </p>
         </div>
         {COLS.map((c) => (
           <div key={c.title} className="space-y-3 text-sm">

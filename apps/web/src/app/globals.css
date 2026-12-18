@@ -150,3 +150,15 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+/* Terms and privacy (HTML generated from the legal pack). */
+.legal { font-size: 15px; line-height: 1.7; color: var(--ink-2); }
+.legal h1 { margin: 2.5rem 0 0.75rem; font-size: 1.15rem; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
+.legal p { margin: 0.75rem 0; }
+.legal ol, .legal ul { margin: 0.75rem 0; padding-left: 1.5rem; }
+.legal ol { list-style: decimal; } .legal ul { list-style: disc; }
+.legal li { margin: 0.35rem 0; }
+.legal strong { color: var(--ink); font-weight: 600; }
+.legal table { width: 100%; margin: 1rem 0; border-collapse: collapse; font-size: 13px; display: block; overflow-x: auto; }
+.legal th, .legal td { border-bottom: 1px solid var(--line); padding: 0.6rem 0.75rem; text-align: left; vertical-align: top; }
+.legal th { font-weight: 600; color: var(--ink); }

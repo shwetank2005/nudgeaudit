@@ -6,6 +6,13 @@ export const site = {
   // TODO: replace with a monitored inbox on the real domain.
   contactEmail: process.env.NEXT_PUBLIC_CONTACT_EMAIL ?? "hello@nudgeaudit.in",
   ruleDate: "1 January 2027",
+  /** The business that sells NudgeAudit. Shown in the footer, contact, terms, privacy and invoices. */
+  operator: {
+    name: "M/s Intellipath",
+    kind: "Partnership firm",
+    gstin: "29AAKFI0764K1ZY",
+    address: ["G1, Gitanjali Pride-2, 6th Cross, 5th Main", "Malleshpalya, Bengaluru, Karnataka 560075"],
+  },
   launchOfferEnds: "31 December 2026",
 };
 

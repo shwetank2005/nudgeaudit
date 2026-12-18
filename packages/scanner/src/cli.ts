@@ -7,6 +7,7 @@ import { readStoreList, runBatch, storeDirName, writeReports } from "./batch.js"
 import { CHECK_BY_ID } from "./catalogue.js";
 import { AccountDb, deliverAudit, readTestLogin } from "./accounts.js";
 import { applyManualChecks, type ManualInput } from "./manual.js";
+import { type InvoiceInput, invoiceTotals, writeInvoicePdf } from "./invoice.js";
 import { reportId } from "./report.js";
 import { writeAuditFiles } from "./report.js";
 import { scanStore } from "./scan.js";
@@ -141,6 +142,23 @@ program
       scanTimeoutMs: Number(process.env.SCAN_TIMEOUT_SEC ?? 150) * 1000,
       siteUrl: process.env.SITE_URL ?? "http://localhost:3000",
     });
+  });
+
+program
+  .command("invoice")
+  .argument("<json>", "invoice details (see examples/invoice.example.json)")
+  .option("-o, --out <file>", "PDF path", "invoice.pdf")
+  .description("write a GST tax invoice PDF for M/s Intellipath (NudgeAudit)")
+  .action(async (file: string, o: { out: string }) => {
+    const inv = JSON.parse(await readFile(resolve(file), "utf8")) as InvoiceInput;
+    const browser = await chromium.launch();
+    try {
+      await writeInvoicePdf(inv, resolve(o.out), browser);
+      const t = invoiceTotals(inv);
+      console.log(`Invoice ${inv.number}: taxable ${t.taxable}, ${t.intraState ? `CGST ${t.cgst} + SGST ${t.sgst}` : `IGST ${t.igst}`}, total ${t.total}\n  ${resolve(o.out)}`);
+    } finally {
+      await browser.close();
+    }
   });
 
 const admin = program.command("admin").description("reviewer tools for paid audits (run on the server)");

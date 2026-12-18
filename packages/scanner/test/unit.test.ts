@@ -211,3 +211,19 @@ describe("accounts", async () => {
     expect(decrypt(blob, key)).toBe("secret");
   });
 });
+
+describe("invoice", async () => {
+  const { invoiceTotals, rupeesInWords, validateInvoice } = await import("../src/invoice.js");
+  const base = { number: "NA/26-27/0001", date: "2026-12-22", buyer: { name: "B", address: ["x"], state: "Karnataka", stateCode: "29" }, lines: [{ description: "Self-audit", qty: 1, rate: 4999 }] };
+  it("charges CGST+SGST in Karnataka and IGST elsewhere", () => {
+    expect(invoiceTotals(base)).toMatchObject({ taxable: 4999, cgst: 449.91, sgst: 449.91, igst: 0, total: 5898.82 });
+    expect(invoiceTotals({ ...base, buyer: { ...base.buyer, state: "Maharashtra", stateCode: "27" } })).toMatchObject({ igst: 899.82, cgst: 0, total: 5898.82 });
+  });
+  it("writes amounts in Indian words", () => {
+    expect(rupeesInWords(5898.82)).toBe("Rupees Five Thousand Eight Hundred Ninety Eight and Eighty Two Paise Only");
+    expect(rupeesInWords(1234567)).toBe("Rupees Twelve Lakh Thirty Four Thousand Five Hundred Sixty Seven Only");
+  });
+  it("rejects a GSTIN from another state", () => {
+    expect(validateInvoice({ ...base, buyer: { ...base.buyer, gstin: "27ABCDE1234F1Z5" } }).join()).toMatch(/state code/);
+  });
+});
