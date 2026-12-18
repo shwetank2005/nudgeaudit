@@ -53,15 +53,15 @@ export const PLANS = [
     period: "",
     audience: "Every store",
     features: ["Home and product page, desktop", "Score out of 100", "Top three findings with screenshots", "Full list by email"],
-    cta: { label: "Scan your store", href: "/#scan" },
+    cta: { label: process.env.NEXT_PUBLIC_FREE_SCAN === "off" ? "Get early access" : "Scan your store", href: "/#scan" },
   },
   {
     name: "Self-audit",
     price: "₹4,999",
     period: "a year + GST",
     audience: "D2C brands under ₹5 crore revenue",
-    features: ["One site, desktop and mobile", "Full walk up to the payment step, never pays", "Evidence PDF mapped to all 13 patterns", "Certificate page and storefront badge", "One re-scan after your fixes"],
-    cta: { label: "Start with a free scan", href: "/#scan" },
+    features: ["One site, desktop and mobile", "Full walk up to the cart, never pays", "Evidence PDF mapped to all 13 patterns", "Certificate page and storefront badge", "One re-scan after your fixes"],
+    cta: { label: process.env.NEXT_PUBLIC_FREE_SCAN === "off" ? "Get early access" : "Start with a free scan", href: "/#scan" },
     highlight: true,
   },
   {

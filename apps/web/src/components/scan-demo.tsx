@@ -58,7 +58,7 @@ export function ScanDemo() {
             <span className="size-1.5 shrink-0 rounded-full bg-accent-bright" />
             <span className="truncate">examplestore.in/products/cotton-kurta</span>
           </div>
-          <span className="shrink-0 rounded-full bg-warning-soft px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-warning">Sample</span>
+          <span className="shrink-0 rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-warning">Sample</span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-[1.25fr_1fr]">
@@ -99,7 +99,7 @@ export function ScanDemo() {
           {/* Findings panel */}
           <div className="flex flex-col p-5 text-white">
             <div className="flex items-center justify-between">
-              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-white/45">{done ? "Scan complete" : "Scanning"}</p>
+              <p className="font-mono text-xs uppercase tracking-[0.14em] text-white/65">{done ? "Scan complete" : "Scanning"}</p>
               {!done && <Loader2 className="size-3.5 animate-spin text-accent-bright" />}
             </div>
             <ul className="mt-4 flex-1 space-y-2">
@@ -115,14 +115,14 @@ export function ScanDemo() {
                     <span className={cn("size-1.5 shrink-0 rounded-full", f.sev === "fix" ? "bg-danger-bright" : "bg-warning-bright")} />
                     <p className="truncate text-xs font-medium">{f.label}</p>
                   </div>
-                  <p className="mt-0.5 pl-3.5 font-mono text-[10px] text-white/45">{f.pattern}</p>
+                  <p className="mt-0.5 pl-3.5 font-mono text-[11px] text-white/60">{f.pattern}</p>
                 </li>
               ))}
             </ul>
             <div className={cn("mt-4 flex items-end justify-between border-t border-white/10 pt-4 transition-opacity duration-500", done ? "opacity-100" : "opacity-30")}>
               <div>
                 <p className="text-4xl font-semibold leading-none tracking-tight tabular-nums">{done ? 62 : "--"}</p>
-                <p className="mt-1 font-mono text-[10px] uppercase tracking-wider text-white/45">Score / 100</p>
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-wider text-white/60">Score / 100</p>
               </div>
               <span className="rounded-full bg-warning-soft px-2.5 py-1 text-[11px] font-semibold text-warning">Needs attention</span>
             </div>

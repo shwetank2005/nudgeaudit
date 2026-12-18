@@ -61,6 +61,7 @@ export function AccountView() {
     const r = await api<Me>("me");
     if (!r.ok && r.status === 401) return router.replace("/login");
     if (r.ok) setMe(r.data);
+    window.dispatchEvent(new Event("na-auth")); // header: "Your account" / "Sign in"
   }, [router]);
   useEffect(() => {
     const t = setTimeout(() => void load(), 0);
@@ -82,6 +83,7 @@ export function AccountView() {
           size="sm"
           onClick={async () => {
             await api("logout", "POST", {});
+            window.dispatchEvent(new Event("na-auth"));
             router.replace("/login");
           }}
         >

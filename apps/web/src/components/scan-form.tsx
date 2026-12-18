@@ -61,11 +61,15 @@ export function ScanForm({ className, dark = false, idSuffix }: { className?: st
           aria-describedby={error ? `${id}-error` : undefined}
         />
         <Button type="submit" variant="accent" className="h-11 px-5">
-          <span>Scan<span className="hidden sm:inline"> my store</span></span> <ArrowRight className="group-hover/btn:translate-x-0.5" />
+          {site.freeScanOpen ? (
+            <span>Scan<span className="hidden sm:inline"> my store</span></span>
+          ) : (
+            <span>Early access</span>
+          )} <ArrowRight className="group-hover/btn:translate-x-0.5" />
         </Button>
       </div>
       {!site.freeScanOpen && !error && (
-        <p className={cn("mt-2 text-sm", dark ? "text-white/60" : "text-muted-foreground")}>
+        <p className={cn("mt-3 text-[15px] font-medium", dark ? "text-accent-bright" : "text-accent")}>
           Free scans open very soon. Write to{" "}
           <a href={`mailto:${site.contactEmail}`} className="underline underline-offset-2">
             {site.contactEmail}

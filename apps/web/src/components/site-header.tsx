@@ -2,9 +2,11 @@
 
 import { Menu, X } from "lucide-react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
+import { site } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -22,12 +24,21 @@ export function SiteHeader() {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState<string | null>(null);
   const [signedIn, setSignedIn] = useState(false);
+  const pathname = usePathname();
+  // Light pages (account, login, legal) sit on a pale background: use the solid bar there.
+  const solid = scrolled || open || pathname !== "/";
   const accountLabel = signedIn ? "Your account" : "Sign in";
 
+  // Re-read on every page change, and when the account page signs in or out.
   useEffect(() => {
-    const t = setTimeout(() => setSignedIn(/(?:^|;\s*)na_signed_in=1/.test(document.cookie)), 0);
-    return () => clearTimeout(t);
-  }, []);
+    const read = () => setSignedIn(/(?:^|;\s*)na_signed_in=1/.test(document.cookie));
+    const t = setTimeout(read, 0);
+    window.addEventListener("na-auth", read);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("na-auth", read);
+    };
+  }, [pathname]);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -52,14 +63,14 @@ export function SiteHeader() {
       <div
         className={cn(
           "pointer-events-auto mx-auto max-w-6xl rounded-2xl border pl-4 pr-2 backdrop-blur-xl transition-all duration-300",
-          scrolled || open ? "border-white/10 bg-ink-950/85 shadow-[0_12px_40px_-12px_rgb(0_0_0/0.6)]" : "border-white/[0.06] bg-ink-950/40",
+          solid ? "border-white/10 bg-ink-950/95 shadow-[0_12px_40px_-12px_rgb(0_0_0/0.6)]" : "border-white/[0.06] bg-ink-950/40",
         )}
       >
         <div className="flex h-14 items-center justify-between">
           <Link href="/" aria-label="NudgeAudit home" onClick={() => setOpen(false)}>
             <Logo dark />
           </Link>
-          <nav className="hidden items-center gap-0.5 text-[13px] text-white/65 lg:flex">
+          <nav className="hidden items-center gap-0.5 text-sm text-white/80 lg:flex">
             {NAV.map((n) => (
               <Link
                 key={n.href}
@@ -72,11 +83,11 @@ export function SiteHeader() {
             ))}
           </nav>
           <div className="flex items-center gap-1">
-            <Link href="/account" className="hidden rounded-lg px-3 py-1.5 text-[13px] text-white/65 transition-colors hover:bg-white/[0.06] hover:text-white sm:block">
+            <Link href="/account" className="hidden rounded-lg px-3 py-1.5 text-sm text-white/85 transition-colors hover:bg-white/[0.06] hover:text-white sm:block">
               {accountLabel}
             </Link>
             <Button asChild size="sm" variant="accent">
-              <Link href="/#scan" onClick={() => setOpen(false)}>Free scan</Link>
+              <Link href="/#scan" onClick={() => setOpen(false)}>{site.freeScanOpen ? "Free scan" : "Early access"}</Link>
             </Button>
             <button
               className="grid size-9 place-items-center rounded-lg text-white/80 hover:bg-white/[0.08] lg:hidden"

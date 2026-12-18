@@ -201,7 +201,7 @@ function Result({ scan, onUnlocked }: { scan: ApiScan; onUnlocked: (s: ApiScan) 
       <section className="rounded-3xl border border-border bg-white p-8">
         <h2 className="text-xl font-semibold tracking-[-0.025em]">This free scan looked at two pages</h2>
         <p className="mt-2 max-w-2xl text-ink-2">
-          The paid self-audit walks your collection, product and cart pages on desktop and mobile, up to the payment step, and gives you an
+          The paid self-audit walks your collection, product and cart pages on desktop and mobile, up to the cart, and gives you an
           evidence PDF, a certificate page and a re-scan after your fixes. Every finding is checked by a person before it reaches you.
         </p>
         <div className="mt-6 flex flex-wrap gap-3">

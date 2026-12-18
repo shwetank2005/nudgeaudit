@@ -68,7 +68,7 @@ export function LoginForm() {
           Email me a sign-in link <ArrowRight />
         </Button>
       </form>
-      <p className="mt-4 text-xs text-muted-foreground">Tip: an email at your store&apos;s own domain proves you own the store straight away.</p>
+      <p className="mt-4 text-sm text-muted-foreground">Tip: an email at your store&apos;s own domain proves you own the store straight away.</p>
     </div>
   );
 }

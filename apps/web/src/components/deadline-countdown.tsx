@@ -32,13 +32,13 @@ export function DeadlineCountdown() {
   return (
     <div className="inline-flex flex-wrap items-center gap-2 rounded-2xl sm:gap-3 border border-white/10 bg-white/[0.04] px-4 py-3 backdrop-blur" aria-live="off">
       <div className="w-full pr-1 sm:w-auto">
-        <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/45">{live || p === null ? "Rules apply in" : "Rules in force since"}</p>
-        <p className="text-[13px] font-medium text-white/80">1 Jan 2027, IST</p>
+        <p className="font-mono text-xs uppercase tracking-[0.14em] text-white/70">{live || p === null ? "Rules apply in" : "Rules in force since"}</p>
+        <p className="text-base font-semibold text-white">1 January 2027</p>
       </div>
       {cells.map(([label, v]) => (
-        <div key={label} className="min-w-11 rounded-lg bg-white/[0.06] px-2 py-1.5 text-center">
-          <p className="font-mono text-lg font-semibold leading-none tabular-nums text-white">{v === undefined ? "--" : String(v).padStart(2, "0")}</p>
-          <p className="mt-1 text-[10px] uppercase tracking-wider text-white/45">{label}</p>
+        <div key={label} className="min-w-14 rounded-lg bg-white/[0.08] px-2.5 py-2 text-center">
+          <p className="font-mono text-2xl font-semibold leading-none tabular-nums text-white">{v === undefined ? "--" : String(v).padStart(2, "0")}</p>
+          <p className="mt-1 text-xs uppercase tracking-wider text-white/65">{label}</p>
         </div>
       ))}
     </div>

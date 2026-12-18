@@ -52,10 +52,10 @@ function Hero() {
         <div className="min-w-0 animate-fade-up">
           <Link
             href="/#faq"
-            className="group mb-7 inline-flex max-w-full items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] py-1 pl-1 pr-3 text-[13px] text-white/75 transition-colors hover:border-white/20 hover:text-white"
+            className="group mb-7 inline-flex max-w-full items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] py-1 pl-1 pr-3 text-sm text-white/80 transition-colors hover:border-white/20 hover:text-white"
           >
             <span className="shrink-0 rounded-full bg-accent-bright/15 px-2 py-0.5 font-medium text-accent-bright">New rule</span>
-            <span className="truncate">Self-audit required from {site.ruleDate}</span>
+            <span className="min-w-0">Self-audit required from {site.ruleDate}</span>
             <ArrowRight className="size-3.5 shrink-0 transition-transform group-hover:translate-x-0.5" />
           </Link>
           <h1 className="text-balance text-[2.6rem] font-semibold leading-[1.02] tracking-[-0.035em] md:text-[4rem]">
@@ -65,10 +65,10 @@ function Hero() {
             NudgeAudit walks your store like a shopper, checks it against all 13 patterns in India&apos;s 2023 Guidelines, and saves a dated screenshot for every finding.
           </p>
           <ScanForm dark className="mt-9 max-w-xl" />
-          <ul className="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-[13px] text-white/50">
-            <li className="flex items-center gap-1.5"><Clock className="size-3.5" />About two minutes</li>
-            <li className="flex items-center gap-1.5"><Lock className="size-3.5" />Public pages only</li>
-            <li className="flex items-center gap-1.5"><ShieldCheck className="size-3.5" />Never places an order</li>
+          <ul className="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-[15px] text-white/75">
+            <li className="flex items-center gap-1.5 font-semibold text-white"><ShieldCheck className="size-4 text-accent-bright" />Never places an order</li>
+            <li className="flex items-center gap-1.5"><Lock className="size-4" />Public pages only</li>
+            <li className="flex items-center gap-1.5"><Clock className="size-4" />About two minutes</li>
           </ul>
           <div className="mt-8">
             <DeadlineCountdown />
@@ -211,7 +211,7 @@ function Patterns() {
             title="All 13 dark patterns, plus four more duties"
             intro="We say plainly what a scan from outside can and can't see, so your certificate never claims more than was tested."
           />
-          <div className="flex shrink-0 flex-wrap gap-4 text-xs text-muted-foreground">
+          <div className="flex shrink-0 flex-wrap gap-4 text-sm text-ink-2">
             {(Object.keys(label) as (keyof typeof label)[]).map((k) => (
               <span key={k} className="inline-flex items-center gap-1.5">
                 <span className={cn("size-2 rounded-full", dot[k])} />
@@ -225,14 +225,14 @@ function Patterns() {
             <div key={p.name} className="p-6 transition-colors hover:bg-muted/40">
               <div className="flex items-center justify-between gap-3">
                 <span className="font-mono text-xs text-muted-foreground">{String(i + 1).padStart(2, "0")}</span>
-                <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <span className={cn("size-1.5 rounded-full", dot[p.publicScan])} />
+                <span className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-2">
+                  <span className={cn("size-2 rounded-full", dot[p.publicScan])} />
                   {label[p.publicScan]}
                 </span>
               </div>
               <p className="mt-3 font-semibold tracking-tight text-ink">{p.name}</p>
-              <p className="mt-1.5 text-sm leading-relaxed text-ink-2/75">{p.description}</p>
-              {p.note && <p className="mt-2 text-xs text-muted-foreground">{p.note}</p>}
+              <p className="mt-1.5 text-[15px] leading-relaxed text-ink-2">{p.description}</p>
+              {p.note && <p className="mt-2 text-sm text-ink-2/80">{p.note}</p>}
             </div>
           ))}
           <div className="hidden flex-col justify-center bg-ink-950! p-6 text-white lg:flex lg:col-span-2">
@@ -277,8 +277,24 @@ function Comparison() {
           title="A badge says you looked. Evidence shows what you found and fixed."
           intro="If a customer complains or a marketplace asks, a screenshot trail is what you'll want to show."
         />
-        <div className="mt-12 overflow-x-auto rounded-2xl border border-border">
-          <table className="w-full min-w-[680px] text-left text-sm">
+        {/* Phones: one card per row, NudgeAudit first, so our column is never hidden off-screen. */}
+        <div className="mt-10 grid gap-3 md:hidden">
+          {rows.map(([k, a, b]) => (
+            <div key={k} className="rounded-xl border border-border p-4">
+              <p className="text-sm font-semibold text-ink">{k}</p>
+              <p className="mt-2 flex items-start gap-2 text-[15px] text-ink">
+                <Check className="mt-0.5 size-4 shrink-0 text-accent" />
+                <span><span className="font-semibold text-accent">NudgeAudit: </span>{b}</span>
+              </p>
+              <p className="mt-1.5 flex items-start gap-2 text-sm text-muted-foreground">
+                <X className="mt-0.5 size-4 shrink-0 text-border-strong" />
+                <span>Badge apps: {a}</span>
+              </p>
+            </div>
+          ))}
+        </div>
+        <div className="mt-12 hidden overflow-x-auto rounded-2xl border border-border md:block">
+          <table className="w-full min-w-[680px] text-left text-[15px]">
             <thead>
               <tr className="border-b border-border">
                 <th className="w-1/4 px-6 py-4" />
@@ -340,8 +356,11 @@ function Pricing() {
           center
           eyebrow="Pricing"
           title="Priced for a founder, not a legal budget"
-          intro={<>Launch offer: pay by {site.launchOfferEnds} and get Pro for the Self-audit price.</>}
         />
+        <p className="mx-auto mt-8 flex w-fit max-w-full flex-wrap items-center justify-center gap-2 rounded-xl border border-accent/30 bg-accent-soft px-5 py-3 text-center text-base font-medium text-ink">
+          <span className="rounded-full bg-accent px-2.5 py-0.5 text-sm font-semibold text-white">Launch offer</span>
+          Pay by {site.launchOfferEnds} and get Pro for the Self-audit price.
+        </p>
         <div className="mt-14 grid items-stretch gap-5 md:grid-cols-3">
           {PLANS.map((p) => (
             <div
