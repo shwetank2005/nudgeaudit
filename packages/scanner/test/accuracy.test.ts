@@ -67,10 +67,12 @@ describe("countdowns", () => {
     const f = findingsFromSignals({ ...base, timers: [{ mark: "t", text: "Since 10:30:00" }] }, ctx, { t: "static" });
     expect(f).toHaveLength(0);
   });
-  it("counts one timer once across pages and layouts", () => {
+  it("counts one timer once per page type, across layouts", () => {
     const a = findingsFromSignals({ ...base, timers: [{ mark: "a", text: "Sale ends in 02:10:05" }] }, ctx, { a: "ticking" })[0]!;
-    const b = findingsFromSignals({ ...base, timers: [{ mark: "b", text: "02 Hrs 10 Min 01 Sec" }] }, { ...ctx, page: "product" }, { b: "ticking" })[0]!;
+    const b = findingsFromSignals({ ...base, timers: [{ mark: "b", text: "02 Hrs 10 Min 01 Sec" }] }, { ...ctx, viewport: "mobile" }, { b: "ticking" })[0]!;
+    const c = findingsFromSignals({ ...base, timers: [{ mark: "c", text: "Reserved for 4m : 55s" }] }, { ...ctx, page: "cart" }, { c: "ticking" })[0]!;
     expect(dedupeKey(a)).toBe(dedupeKey(b));
+    expect(dedupeKey(c)).not.toBe(dedupeKey(a));
   });
 });
 

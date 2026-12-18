@@ -176,7 +176,8 @@
     } else if (RE_HURRY.test(t) && !overlaps(out.urgency, blk.el)) push(out.urgency, blk.el, t, { kind: "hurry_copy" });
     if ((RE_CLOCK.test(t) || RE_DAYS.test(t) || RE_MMSS_LEFT.test(t) || RE_MS_LEFT.test(t) || (RE_ENDS_IN.test(t) && /\d/.test(t))) && !overlaps(out.timers, blk.el)) push(out.timers, blk.el, t);
     // "Limited Stock" as a menu or footer link names a collection; it is not a stock claim.
-    if (RE_SCARCITY.test(t) && !overlaps(out.scarcity, blk.el) && !blk.el.closest("nav, footer, header, a, [role='navigation'], [role='menu']")) push(out.scarcity, blk.el, t);
+    if (RE_SCARCITY.test(t) && !overlaps(out.scarcity, blk.el) && !blk.el.closest("nav, footer, header, [role='navigation'], [role='menu']") && !(blk.el.closest("a") && !/\d/.test(t)))
+      push(out.scarcity, blk.el, t);
     if (RE_FEE.test(t) && t.length < 200) push(out.fees, blk.el, t);
     if (RE_MALWARE.test(t)) push(out.malware, blk.el, t);
   }
@@ -220,8 +221,9 @@
   // ---- Checkboxes and radios ---------------------------------------------
   function labelFor(input) {
     var txt = "";
+    var root = input.getRootNode && input.getRootNode().querySelector ? input.getRootNode() : document;
     if (input.id) {
-      var l = document.querySelector('label[for="' + CSS.escape(input.id) + '"]');
+      var l = root.querySelector('label[for="' + CSS.escape(input.id) + '"]');
       if (l) txt = l.innerText;
     }
     if (!txt) {
@@ -235,7 +237,8 @@
   function visibleProxy(input) {
     // Custom-styled boxes hide the real input; use its label or parent for screenshots.
     if (isVisible(input)) return input;
-    var l = input.id && document.querySelector('label[for="' + CSS.escape(input.id) + '"]');
+    var rt = input.getRootNode && input.getRootNode().querySelector ? input.getRootNode() : document;
+    var l = input.id && rt.querySelector('label[for="' + CSS.escape(input.id) + '"]');
     if (l && isVisible(l)) return l;
     var cl = input.closest("label");
     if (cl && isVisible(cl)) return cl;
@@ -243,7 +246,7 @@
     return null;
   }
 
-  var inputs = document.querySelectorAll('input[type="checkbox"], input[type="radio"], [role="checkbox"], [role="switch"]');
+  var inputs = deepQueryAll('input[type="checkbox"], input[type="radio"], [role="checkbox"], [role="switch"]');
   for (var n = 0; n < inputs.length && n < 500; n++) {
     var inp = inputs[n];
     var isRole = !(inp instanceof HTMLInputElement);

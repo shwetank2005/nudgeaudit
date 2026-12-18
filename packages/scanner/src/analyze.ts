@@ -113,7 +113,8 @@ export function findingsFromSignals(
       evidence: cap(t.text),
       confidence: v === "ticking" ? 0.75 : 0.45,
       mark: t.mark,
-      dedupe: "false_urgency|countdown",
+      // One countdown per page type: a sale timer on the collection page must not hide a cart timer.
+      dedupe: `false_urgency|countdown|${ctx.page}`,
     });
   }
 

@@ -121,6 +121,14 @@ class StoreScan {
       const failed = this.pages.find((p) => p.viewport === "desktop" && p.kind !== "home" && !p.ok && !p.skippedByRobots && !visited.has(p.kind));
       if (failed) error = `Incomplete scan: the ${failed.kind} page could not be loaded (${failed.error ?? "unknown error"}). No score is given; try again later.`;
     }
+    // A countdown was seen but the second-visitor check (mobile) could not load that page,
+    // so we cannot tell whether it restarts. Same treatment: no score until a retry.
+    if (!error && this.opts.mode === "full") {
+      const missed = [...this.timerFirstSeen.keys()].find(
+        (k) => !this.pages.some((p) => p.viewport === "mobile" && p.kind === k && p.ok) && this.pages.some((p) => p.viewport === "mobile" && p.kind === k && !p.ok && !p.skippedByRobots),
+      );
+      if (missed) error = `Incomplete scan: a countdown on the ${missed} page could not be re-checked because the repeat visit failed. No score is given; try again later.`;
+    }
     const checks = buildChecks(this.findings, {
       pages: visited,
       grievanceFound: this.grievanceFound,
@@ -572,7 +580,7 @@ class StoreScan {
             const j = (await r.json()) as { products: { handle: string; variants: { available?: boolean; price?: string }[] }[] };
             // Gift cards have no country of origin, fees or add-ons worth checking.
             // Free gifts (₹0) are not what shoppers buy either.
-            const real = j.products.filter((x) => !/gift[-_ ]?card|e-?gift|voucher|free[-_]/i.test(x.handle) && x.variants.some((v) => Number(v.price ?? 1) > 0));
+            const real = j.products.filter((x) => !/gift[-_ ]?card|e-?gift|voucher/i.test(x.handle) && x.variants.some((v) => Number(v.price ?? 1) > 0));
             const p = real.find((x) => x.variants.some((v) => v.available !== false)) ?? real[0] ?? j.products[0];
             return p?.handle ?? null;
           } catch {
