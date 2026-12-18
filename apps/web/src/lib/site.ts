@@ -13,6 +13,8 @@ export const site = {
     gstin: "29AAKFI0764K1ZY",
     address: ["G1, Gitanjali Pride-2, 6th Cross, 5th Main", "Malleshpalya, Bengaluru, Karnataka 560075"],
   },
+  /** Show Intellipath's address and GSTIN on the Contact page. Off for now; turn on when applying for Razorpay. */
+  showBusinessAddress: false,
   launchOfferEnds: "31 December 2026",
 };
 
