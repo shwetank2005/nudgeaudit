@@ -345,7 +345,9 @@ class StoreScan {
 
       // Collection (full mode, desktop) or as a stepping stone to find a product.
       let productUrl = this.productUrl ?? (await this.findProductUrl(page, home));
-      if (viewport === "desktop" && (this.opts.mode === "full" || !productUrl)) {
+      // Mobile is the second visitor: it opens the collection page again only to re-check a countdown seen there.
+      const recheckCollection = viewport === "mobile" && this.timerFirstSeen.has("collection");
+      if ((viewport === "desktop" && (this.opts.mode === "full" || !productUrl)) || recheckCollection) {
         const collectionUrl = this.findCollectionUrl(home);
         if (collectionUrl && (await this.visit(page, "collection", viewport, collectionUrl, false))) {
           const col = await this.processPage(page, "collection", viewport, dismissed);
