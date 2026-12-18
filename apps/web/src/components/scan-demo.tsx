@@ -76,7 +76,7 @@ export function ScanDemo() {
                   </p>
                 </Mark>
                 <Mark on={on("stock")} tone="review" className="w-fit">
-                  <p className="inline-block rounded bg-[#fff1e6] whitespace-nowrap px-1.5 py-0.5 text-[11px] font-medium text-[#c2410c]">Only 3 left in stock</p>
+                  <p className="inline-block rounded bg-[#fff1e6] whitespace-nowrap px-1.5 py-0.5 text-[11px] font-medium text-[#c2410c]">Only 3 left</p>
                 </Mark>
               </div>
             </div>
