@@ -26,7 +26,11 @@ export function PlanCards({ className }: { className?: string }) {
               {p.period && <span className="text-sm text-muted-foreground">{p.period}</span>}
             </p>
             <Button asChild className="mt-7 w-full" size="lg" variant={p.highlight ? "accent" : "outline"}>
-              <a href={p.cta.href === "mailto:" ? `mailto:${site.contactEmail}?subject=${encodeURIComponent(p.cta.subject)}` : p.cta.href}>{p.cta.label}</a>
+              {site.onlinePayment && "buyPlan" in p ? (
+                <a href={`/buy?plan=${p.buyPlan}`}>Buy now</a>
+              ) : (
+                <a href={p.cta.href === "mailto:" ? `mailto:${site.contactEmail}?subject=${encodeURIComponent(p.cta.subject)}` : p.cta.href}>{p.cta.label}</a>
+              )}
             </Button>
             <ul className="mt-7 flex-1 space-y-3 border-t border-border pt-7 text-sm text-ink-2">
               {p.features.map((f) => (
@@ -40,7 +44,10 @@ export function PlanCards({ className }: { className?: string }) {
         ))}
       </div>
       <p className="mt-8 text-center text-[15px] text-ink">
-        Prices exclude 18% GST. Paid audits open on 22 December 2026. Book by email and pay by bank transfer or UPI; online payment is coming soon.
+        Prices exclude 18% GST. Paid audits open on 22 December 2026.{" "}
+        {site.onlinePayment
+          ? "Pay online by UPI, card or net banking through Razorpay, or book by email and pay by bank transfer."
+          : "Book by email and pay by bank transfer or UPI; online payment is coming soon."}{" "}
         Reports are delivered within 48 hours.
       </p>
     </div>

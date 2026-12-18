@@ -7,6 +7,8 @@ export const site = {
   contactEmail: process.env.NEXT_PUBLIC_CONTACT_EMAIL ?? "hello@nudgeaudit.in",
   /** NEXT_PUBLIC_FREE_SCAN=off pauses the public free scan (the form shows a notice instead). */
   freeScanOpen: process.env.NEXT_PUBLIC_FREE_SCAN !== "off",
+  /** NEXT_PUBLIC_ONLINE_PAYMENT=on shows "Buy now" (Razorpay checkout) on plans that have a buyPlan. */
+  onlinePayment: process.env.NEXT_PUBLIC_ONLINE_PAYMENT === "on",
   ruleDate: "1 January 2027",
   /** The business that sells NudgeAudit. Shown in the footer, contact, terms, privacy and invoices. */
   operator: {
@@ -64,6 +66,8 @@ export const PLANS = [
     audience: "D2C brands under ₹5 crore revenue",
     features: ["One site, desktop and mobile", "Full walk up to the cart, never pays", "Evidence PDF mapped to all 13 patterns", "Certificate PDF and storefront badge", "One re-scan after your fixes"],
     cta: { label: "Book your audit", href: "mailto:", subject: "Book a NudgeAudit self-audit" },
+    /** Plan id for online checkout at /buy. Add buyPlan: "pro" to the Pro plan to sell it online too. */
+    buyPlan: "self_audit",
     highlight: true,
   },
   {

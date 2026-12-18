@@ -10,6 +10,7 @@ import { CHECK_BY_ID } from "./catalogue.js";
 import { Store, type ScanRow } from "./db.js";
 import { isPublicHost, normalizeStoreUrl } from "./guard.js";
 import { createMailer } from "./mailer.js";
+import { registerPaymentRoutes } from "./payments.js";
 import { scanStore } from "./scan.js";
 import type { ScanResult } from "./types.js";
 
@@ -119,8 +120,18 @@ export async function startServer(opts: ServerOptions) {
 
   // ---- Store accounts (paid audit) -------------------------------------------
   const mailer = createMailer((m) => app.log.info(m));
+  const accountDb = new AccountDb(join(opts.dataDir, "nudgeaudit.db"));
   registerAccountRoutes(app, {
-    db: new AccountDb(join(opts.dataDir, "nudgeaudit.db")),
+    db: accountDb,
+    dataDir: resolve(opts.dataDir),
+    siteUrl: opts.siteUrl,
+    mailer,
+    clientIp,
+    log: (m) => app.log.warn(m),
+  });
+  // ---- Online payment (Razorpay; off until RAZORPAY_* are set) ----------------
+  registerPaymentRoutes(app, {
+    db: accountDb,
     dataDir: resolve(opts.dataDir),
     siteUrl: opts.siteUrl,
     mailer,

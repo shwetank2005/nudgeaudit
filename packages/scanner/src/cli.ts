@@ -9,6 +9,7 @@ import { AccountDb, deliverAudit, purgeExpired, readTestLogin, verifyStatement }
 import { createMailer } from "./mailer.js";
 import { applyManualChecks, type ManualInput } from "./manual.js";
 import { type PlanId, PLANS, Plans } from "./plans.js";
+import type { PaymentRow } from "./payments.js";
 import { runQuarterly } from "./quarterly.js";
 import { type InvoiceInput, invoiceTotals, writeInvoicePdf } from "./invoice.js";
 import { reportId } from "./report.js";
@@ -252,6 +253,18 @@ admin
     const user = db.ensureUser(email);
     const p = new Plans(db).grant(user.id, plan as PlanId, { paymentRef: o.ref, credits: Number(o.credits) });
     console.log(`Recorded ${PLANS[p.plan].name} for ${user.email}: ${p.store_slots} store slot(s), ${p.rescans_per_store} re-scan(s) per store, until ${p.ends_at.slice(0, 10)}. Purchase ${p.id}`);
+  });
+
+admin
+  .command("payments")
+  .description("list online (Razorpay) orders and payments, newest first")
+  .action(() => {
+    const db = accountDb();
+    const has = db.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'payments'").get();
+    if (!has) return console.log("No online payments yet.");
+    const rows = db.db.prepare("SELECT * FROM payments ORDER BY created_at DESC LIMIT 200").all() as unknown as PaymentRow[];
+    for (const r of rows)
+      console.log(`${r.created_at.slice(0, 16)}  ${r.status.padEnd(8)} ${r.plan.padEnd(10)} ${(r.amount / 100).toFixed(2).padStart(10)}  ${r.email.padEnd(30)} ${r.order_id}  ${r.payment_id ?? ""}`);
   });
 
 admin
