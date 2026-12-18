@@ -21,6 +21,13 @@ export function SiteHeader() {
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState<string | null>(null);
+  const [signedIn, setSignedIn] = useState(false);
+  const accountLabel = signedIn ? "Your account" : "Sign in";
+
+  useEffect(() => {
+    const t = setTimeout(() => setSignedIn(/(?:^|;\s*)na_signed_in=1/.test(document.cookie)), 0);
+    return () => clearTimeout(t);
+  }, []);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -66,7 +73,7 @@ export function SiteHeader() {
           </nav>
           <div className="flex items-center gap-1">
             <Link href="/account" className="hidden rounded-lg px-3 py-1.5 text-[13px] text-white/65 transition-colors hover:bg-white/[0.06] hover:text-white sm:block">
-              Sign in
+              {accountLabel}
             </Link>
             <Button asChild size="sm" variant="accent">
               <Link href="/#scan" onClick={() => setOpen(false)}>Free scan</Link>
@@ -84,7 +91,7 @@ export function SiteHeader() {
         <div className={cn("grid transition-all duration-300 lg:hidden", open ? "grid-rows-[1fr] pb-3" : "grid-rows-[0fr]")}>
           <nav className="overflow-hidden">
             <div className="grid gap-0.5 border-t border-white/10 pt-2">
-              {[...NAV, { href: "/account", id: "account", label: "Sign in" }].map((n) => (
+              {[...NAV, { href: "/account", id: "account", label: accountLabel }].map((n) => (
                 <Link key={n.href} href={n.href} onClick={() => setOpen(false)} className="rounded-lg px-3 py-2.5 text-[15px] text-white/80 hover:bg-white/[0.06] hover:text-white">
                   {n.label}
                 </Link>

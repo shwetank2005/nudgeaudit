@@ -1,6 +1,6 @@
 /** Redeems an emailed sign-in link and sets the session cookie. */
 import { type NextRequest, NextResponse } from "next/server";
-import { clientIp, SCANNER_API_KEY, SCANNER_URL, SESSION_COOKIE } from "@/lib/scanner";
+import { clientIp, SCANNER_API_KEY, SCANNER_URL, SESSION_COOKIE, SIGNED_IN_COOKIE } from "@/lib/scanner";
 
 // Behind a proxy req.url is http://localhost:3000/..., so redirect to the public address when it is set.
 const PUBLIC_BASE = process.env.NEXT_PUBLIC_SITE_URL;
@@ -25,6 +25,7 @@ export async function GET(req: NextRequest) {
       path: "/",
       maxAge: 30 * 24 * 3600,
     });
+    out.cookies.set(SIGNED_IN_COOKIE, "1", { secure: new URL(base).protocol === "https:", sameSite: "lax", path: "/", maxAge: 30 * 24 * 3600 });
     out.headers.set("cache-control", "no-store");
     return out;
   } catch {

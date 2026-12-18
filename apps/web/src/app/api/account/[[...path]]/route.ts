@@ -3,7 +3,7 @@
  * x-session. The cookie is httpOnly, so page scripts never see the token.
  */
 import { type NextRequest, NextResponse } from "next/server";
-import { clientIp, SCANNER_API_KEY, SCANNER_URL, SESSION_COOKIE } from "@/lib/scanner";
+import { clientIp, SCANNER_API_KEY, SCANNER_URL, SESSION_COOKIE, SIGNED_IN_COOKIE } from "@/lib/scanner";
 import { site } from "@/lib/site";
 
 // Behind Caddy the app listens on 127.0.0.1:3000, so its own idea of its host is not the public one.
@@ -50,7 +50,10 @@ async function forward(req: NextRequest, ctx: Ctx, method: "GET" | "POST" | "PUT
     if (v) out.set(h, v);
   }
   const response = new NextResponse(res.body, { status: res.status, headers: out });
-  if (parts[0] === "logout" || res.status === 401) response.cookies.delete(SESSION_COOKIE);
+  if (parts[0] === "logout" || res.status === 401) {
+    response.cookies.delete(SESSION_COOKIE);
+    response.cookies.delete(SIGNED_IN_COOKIE);
+  }
   return response;
 }
 
