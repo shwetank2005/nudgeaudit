@@ -1,6 +1,11 @@
 /** Parses the remaining time shown by a countdown, in seconds. Returns null if it is not a countdown. */
 export function parseCountdownSeconds(text: string): number | null {
   const t = text.toLowerCase();
+  // Label before the number: "Days 0 Hours 9 Minutes 28 Seconds 52".
+  let l = t.match(/(?:days?\s*(\d{1,3})\s*)?(?:hours?|hrs?)\s*(\d{1,2})\s*(?:minutes?|mins?)\s*(\d{1,2})\s*(?:seconds?|secs?)\s*(\d{1,2})/);
+  if (l) return Number(l[1] ?? 0) * 86400 + Number(l[2]) * 3600 + Number(l[3]) * 60 + Number(l[4]);
+  l = t.match(/(?:minutes?|mins?)\s*(\d{1,2})\s*(?:seconds?|secs?)\s*(\d{1,2})/);
+  if (l) return Number(l[1]) * 60 + Number(l[2]);
   // 02:13:45 or 2h 13m 45s
   let m = t.match(/(?:(\d{1,3})\s*(?:d|days?)\s*:?\s*)?(\d{1,2})\s*(?::|h\b|hrs?\b|hours?\b)\s*(\d{1,2})\s*(?::|m\b|mins?\b|minutes?\b)\s*(\d{1,2})/);
   if (m) {
@@ -10,7 +15,8 @@ export function parseCountdownSeconds(text: string): number | null {
   // Digit boxes rendered as "02 Hours 13 Mins 45 Secs" without separators.
   m = t.match(/(\d{1,2})\s*(?:hours?|hrs?)\s*(\d{1,2})\s*(?:minutes?|mins?)\s*(\d{1,2})\s*(?:seconds?|secs?)/);
   if (m) return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
-  m = t.match(/(\d{1,2})\s*(?::|m\b|mins?\b|minutes?\b)\s*(\d{1,2})\s*(?:s\b|secs?\b|seconds?\b)/);
+  // "4m 55s", "4m : 55s", "04 min : 55 sec"
+  m = t.match(/(\d{1,2})\s*(?::|m\b|mins?\b|minutes?\b)\s*:?\s*(\d{1,2})\s*(?:s\b|secs?\b|seconds?\b)/);
   if (m) return Number(m[1]) * 60 + Number(m[2]);
   // Two-part "09:58" with countdown wording nearby (cart reservation timers). Clock times ("10:30 am") are excluded.
   m = t.match(/\b(\d{1,2}):([0-5]\d)\b(?!\s*(?:am|pm|:))/);

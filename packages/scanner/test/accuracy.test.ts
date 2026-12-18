@@ -1,6 +1,6 @@
 // Rules changed after the 18 Dec hand-check of 21 overnight-batch stores.
 import { describe, expect, it } from "vitest";
-import { dedupeKey, dripPricing, entityFromText, findingsFromSignals, GRIEVANCE_TEXT, htmlToText } from "../src/analyze.js";
+import { classifyPreChecked, dedupeKey, dripPricing, entityFromText, findingsFromSignals, FORCED_TEXT, GRIEVANCE_TEXT, htmlToText } from "../src/analyze.js";
 import type { Signals } from "../src/detectors/signals.js";
 import { isCheckoutUrl, isPaymentAsset } from "../src/guard.js";
 import { looksLikeBlockPage } from "../src/scan.js";
@@ -71,6 +71,31 @@ describe("countdowns", () => {
     const a = findingsFromSignals({ ...base, timers: [{ mark: "a", text: "Sale ends in 02:10:05" }] }, ctx, { a: "ticking" })[0]!;
     const b = findingsFromSignals({ ...base, timers: [{ mark: "b", text: "02 Hrs 10 Min 01 Sec" }] }, { ...ctx, page: "product" }, { b: "ticking" })[0]!;
     expect(dedupeKey(a)).toBe(dedupeKey(b));
+  });
+});
+
+describe("second-round fixes", () => {
+  it("reads label-first and m:s timers", () => {
+    expect(parseCountdownSeconds("Days 0 Hours 9 Minutes 28 Seconds 52")).toBe(9 * 3600 + 28 * 60 + 52);
+    expect(parseCountdownSeconds("Your products are reserved for 4m : 55s")).toBe(295);
+  });
+  it("ignores an expired timer", () => {
+    const f = findingsFromSignals({ ...base, timers: [{ mark: "t", text: "Ends in 0h 00m 00s" }] }, ctx, { t: "static" });
+    expect(f).toHaveLength(0);
+  });
+  it("recognises more bot-block wording", () => {
+    expect(looksLikeBlockPage("", "Access from bots, automated tools, scrapers and crawlers is prohibited.")).toBe(true);
+    expect(looksLikeBlockPage("", "Your connection needs to be verified before you can proceed")).toBe(true);
+  });
+  it("accepts addresses without 'road' words", () => {
+    expect(entityFromText("Plot 12, Udyog Vihar Phase 5, Gurugram 122001").address).toBe(true);
+  });
+  it("does not treat app promotion as a gate", () => {
+    expect(FORCED_TEXT.test("Exclusive offers only on our app")).toBe(false);
+    expect(FORCED_TEXT.test("Login to see prices")).toBe(true);
+  });
+  it("does not treat 'Use Fitcoins' as a pre-ticked add-on", () => {
+    expect(classifyPreChecked("Use Fitcoins (120 available)")).toBe("benign");
   });
 });
 

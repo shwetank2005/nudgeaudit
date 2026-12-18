@@ -50,7 +50,7 @@ const MAX_FINDINGS_PER_CHECK = 3;
 const TIMER_RECHECK_MS = 2500;
 
 /** Bot-protection and block pages. Scoring one of these would score the wall, not the store. */
-const BLOCK_PAGE = /\b(access denied|access to this page has been denied|bots? (are|is) (not allowed|prohibited|not permitted)|automated (access|requests?|traffic)|are you a (robot|human)|verify (that )?you are (a )?human|checking (if the site connection is secure|your browser)|just a moment|attention required|request (blocked|rejected)|you have been blocked|unusual traffic|captcha|ddos protection)\b/i;
+const BLOCK_PAGE = /\b(access denied|access to this page has been denied|access from (bots|automated)|bots? (are|is) (not allowed|prohibited|not permitted)|(scrapers?|scraping|crawlers?|automated (tools|access|requests?|traffic))\b[^.]{0,80}\b(prohibited|not allowed|not permitted|blocked)|are you a (robot|human)|verify (that )?you are (a )?human|(your )?connection needs to be verified|checking (if the site connection is secure|your browser)|just a moment|attention required|request (blocked|rejected)|you have been blocked|unusual traffic|captcha|ddos protection)\b/i;
 
 export function looksLikeBlockPage(title: string, text: string): boolean {
   return text.length < 2500 && (BLOCK_PAGE.test(title) || BLOCK_PAGE.test(text));
@@ -115,6 +115,12 @@ class StoreScan {
     const finishedAt = new Date();
     const visited = new Set(this.pages.filter((p) => p.ok).map((p) => p.kind));
     if (!visited.has("home") && !error) error = "The home page could not be loaded.";
+    // A page we found but could not load (rate limit, server error, timeout) leaves checks
+    // unanswered, and unanswered checks cost no points. Give no score rather than a flattering one.
+    if (!error) {
+      const failed = this.pages.find((p) => p.viewport === "desktop" && p.kind !== "home" && !p.ok && !p.skippedByRobots && !visited.has(p.kind));
+      if (failed) error = `Incomplete scan: the ${failed.kind} page could not be loaded (${failed.error ?? "unknown error"}). No score is given; try again later.`;
+    }
     const checks = buildChecks(this.findings, {
       pages: visited,
       grievanceFound: this.grievanceFound,
@@ -417,6 +423,7 @@ class StoreScan {
   private timerResetDrafts(sig: Signals, kind: PageKind, verdicts: Record<string, TimerVerdict>): DraftFinding[] {
     const out: DraftFinding[] = [];
     for (const t of sig.timers) {
+      if (parseCountdownSeconds(t.text) === 0) continue; // an expired timer is not urging anyone
       // A frozen "20:00 left" that shows the same value to every new visitor also counts.
       if (verdicts[t.mark] !== "ticking" && verdicts[t.mark] !== "static") continue;
       const seconds = parseCountdownSeconds(t.text);
@@ -540,7 +547,9 @@ class StoreScan {
           try {
             const r = await fetch("/products.json?limit=20", { headers: { accept: "application/json" } });
             const j = (await r.json()) as { products: { handle: string; variants: { available?: boolean }[] }[] };
-            const p = j.products.find((x) => x.variants.some((v) => v.available !== false)) ?? j.products[0];
+            // Gift cards have no country of origin, fees or add-ons worth checking.
+            const real = j.products.filter((x) => !/gift[-_ ]?card|e-?gift|voucher/i.test(x.handle));
+            const p = real.find((x) => x.variants.some((v) => v.available !== false)) ?? real[0] ?? j.products[0];
             return p?.handle ?? null;
           } catch {
             return null;
@@ -559,7 +568,7 @@ class StoreScan {
       /\/[^/?#]+\.html$/i,
     ];
     for (const re of patterns) {
-      const hit = links.find((l) => re.test(new URL(l).pathname) && couldBeProductPath(new URL(l).pathname));
+      const hit = links.find((l) => re.test(new URL(l).pathname) && couldBeProductPath(new URL(l).pathname) && !/gift[-_ ]?card|e-?gift|voucher/i.test(l));
       if (hit) return hit;
     }
     return null;

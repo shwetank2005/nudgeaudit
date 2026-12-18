@@ -35,7 +35,7 @@ const PAGE_NAME: Record<PageKind, string> = {
 const ADDON = /\b(insurance|protect(ion)?|donat(e|ion)|tip\b|warranty|priority (processing|dispatch|shipping)|express (delivery|shipping)|shipping protection|carbon|green ?shipping|plant a tree|add[- ]on|extended)\b/i;
 const MARKETING = /\b(newsletter|offers?|marketing|promotion(al)?|whatsapp|sms|updates|subscribe to (our )?(emails?|news)|email me|text me|notify me|exclusive deals|communications?)\b/i;
 const SUBSCRIPTION = /\b(subscribe (and|&) save|subscription|deliver(ed)? every|auto[- ]?(renew|ship|replenish)|repeat (order|delivery)|every \d+ (days|weeks|months))\b/i;
-const BENIGN = /\b(remember me|keep me (signed|logged) in|same as (shipping|billing)|use (this|my) address|default address|save (this )?(address|information) for next time|one[- ]time purchase|buy once)\b/i;
+const BENIGN = /\b((use|apply|redeem)\b[^.]{0,30}?[\w-]*(coins?|points|wallet|credits?|rewards?|cashback|store credit)|remember me|keep me (signed|logged) in|same as (shipping|billing)|use (this|my) address|default address|save (this )?(address|information) for next time|one[- ]time purchase|buy once)\b/i;
 const TERMS = /\b(agree|accept)\b.*\b(terms|conditions|privacy|policy)\b/i;
 
 // Gift wrap is named in the Guidelines' carve-out for disclosed fees, so a pre-ticked one is only "review".
@@ -56,7 +56,7 @@ export function classifyPreChecked(label: string): PreCheckedClass {
 const FORCED = /\b(sign ?up|log ?in|login|sign in|register|create an account|download (the|our) app|install (the|our) app|enter (your )?(mobile|phone|whatsapp|email)|verify (your )?(mobile|phone|number))\b[^.]{0,60}\b(to (continue|view|see|unlock|shop|browse|access|proceed|buy|order|purchase)|before you (shop|continue|browse|buy))\b/i;
 
 /** Page text (not a pop-up) that gates prices or buying behind sign-up or an app. */
-export const FORCED_TEXT = /\b((log ?in|login|sign ?in|sign ?up|register)\s+to\s+(see|view|unlock)\s+(the\s+)?(price|prices|offer)|(only|exclusively)\s+(available\s+)?on\s+(our|the)\s+app|download\s+(the|our)\s+app\s+to\s+(buy|order|purchase|continue))\b/i;
+export const FORCED_TEXT = /\b((log ?in|login|sign ?in|sign ?up|register)\s+to\s+(see|view|unlock)\s+(the\s+)?(price|prices)|(buy|order|purchase|shop|ordering|checkout)\s+(is\s+)?(only|exclusively)\s+(available\s+)?on\s+(our|the)\s+app|download\s+(the|our)\s+app\s+to\s+(buy|order|purchase|continue))\b/i;
 const MARKETING_POPUP = /\b(\d+\s?% off|discount|coupon|code|offer|unlock|sign ?up|subscribe|join|newsletter|first order|spin|win)\b/i;
 
 const COUNTDOWN_WORDS = /\b(left|remaining|reserved|expires?|ends?|ending|hurry|checkout)\b/i;
@@ -100,6 +100,7 @@ export function findingsFromSignals(
   // False urgency: countdown timers. A ticking timer is flagged for review; a reset is confirmed in scan.ts.
   for (const t of sig.timers) {
     const v = timerVerdicts[t.mark] ?? "unknown";
+    if (parseCountdownSeconds(t.text) === 0) continue; // expired: shows 00:00:00 to everyone
     // A static number is usually a date or a phone number, unless it says time is running out.
     if (v === "static" && !(COUNTDOWN_WORDS.test(t.text) && parseCountdownSeconds(t.text) != null)) continue;
     out.push({
@@ -443,13 +444,17 @@ export function rankFindings(findings: Finding[]): Finding[] {
 export const GRIEVANCE_TEXT =
   /grievance\s*(officer|redressal|redress|addressal|cell|contact|handling|mechanism)|for\s+(any\s+)?grievances?\b|nodal\s+officer|\bgrievances?[\w.+-]*@[\w-]+\.[\w.]+/i;
 
+/** Words that, next to a PIN code, mark a postal address. Keep in step with detectors/inpage.js. */
+export const ADDRESS_WORDS =
+  /\b(india|road|rd\.?|street|st\.|nagar|sector|floor|plot|marg|lane|colony|layout|vihar|phase|enclave|block|tower|building|bldg|complex|estate|park|bazaar?|chowk|cross|main|ward|district|taluk|mumbai|delhi|bengaluru|bangalore|gurugram|gurgaon|noida|pune|hyderabad|chennai|kolkata|jaipur|ahmedabad|surat|lucknow|indore|kochi|chandigarh|karnataka|maharashtra|haryana|gujarat|tamil nadu|telangana|kerala|uttar pradesh|west bengal|rajasthan|punjab|madhya pradesh|odisha|bihar|assam|goa)\b/i;
+
 /** Rule 4(2) details in a page's text. Keep in step with the entity block in detectors/inpage.js. */
 export function entityFromText(t: string): { legalName: boolean; address: boolean; contact: boolean } {
   return {
     legalName:
       /(private\s+limited|pvt\.?\s*ltd|\bllp\b)/i.test(t) ||
       /\b[A-Z][\w&'-]+\s+(Limited|Ltd\.?|LIMITED|LTD\.?)(?=\s*($|[\n,.;)|©]|\s+(CIN|GST|All rights|\d)))/m.test(t),
-    address: /\b[1-9]\d{2}\s?\d{3}\b/.test(t) && /\b(india|road|rd\.?|street|nagar|sector|floor|plot|marg|lane|colony|layout)\b/i.test(t),
+    address: /\b[1-9]\d{2}\s?\d{3}\b/.test(t) && ADDRESS_WORDS.test(t),
     contact: /(\+91[\s-]?)?\b[6-9]\d{4}[\s-]?\d{5}\b|\b1800[\s-]?\d{3}[\s-]?\d{4}\b|[\w.+-]+@[\w-]+\.[\w.]+/.test(t),
   };
 }

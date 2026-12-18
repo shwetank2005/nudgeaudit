@@ -132,6 +132,7 @@
   var RE_CLOCK = /\b(\d{1,2})\s*(?::|h\b|hrs?\b|hours?\b)\s*(\d{1,2})\s*(?::|m\b|mins?\b|minutes?\b)\s*(\d{1,2})\s*(s|secs?|seconds?)?\b/i;
   // Cart-reservation style timers: "20:00 min left to checkout", "Cart reserved for 09:58".
   var RE_MMSS_LEFT = /(\b\d{1,2}:[0-5]\d\b(?!\s*(am|pm|:))[^.]{0,30}\b(left|remaining|reserved|to checkout|expires?)\b)|(\b(left|remaining|reserved for|expires in|ends in)\b[^.]{0,20}\b\d{1,2}:[0-5]\d\b(?!\s*(am|pm|:)))/i;
+  var RE_MS_LEFT = /(\b\d{1,2}\s*m(in)?s?\s*:?\s*\d{1,2}\s*s(ec)?s?\b[^.]{0,30}\b(left|remaining|reserved|expires?)\b)|(\b(left|remaining|reserved for|expires in|ends in)\b[^.]{0,20}\b\d{1,2}\s*m(in)?s?\s*:?\s*\d{1,2}\s*s(ec)?s?\b)/i;
   var RE_DAYS = /\b\d{1,2}\s*(d|days?)\b\s*:?\s*\d{1,2}\s*(h|hrs?|hours?)\b/i;
   var RE_SCARCITY = /\b(only\s+\d+\s+(left|remaining|in stock|pieces?\s+left|units?\s+left|items?\s+left)|(very\s+)?few\s+(items?|pieces|units)?\s*left|low\s+(in\s+)?stock|limited\s+stock|last\s+\d+\s+(pieces|units|items)|almost\s+sold\s+out)\b/i;
   var RE_FEE = /\b(platform|convenience|handling|packaging|processing|service|payment|gateway|cod|cash on delivery|small cart|surge|order processing)\s+(fee|fees|charge|charges)\b/i;
@@ -143,7 +144,7 @@
     if (RE_VIEWERS.test(t) || RE_VIEWERS_2.test(t) || RE_RECENT_SALES.test(t) || RE_SOLD_RECENT.test(t)) {
       if (!overlaps(out.urgency, blk.el)) push(out.urgency, blk.el, t, { kind: "social_proof_counter" });
     } else if (RE_HURRY.test(t) && !overlaps(out.urgency, blk.el)) push(out.urgency, blk.el, t, { kind: "hurry_copy" });
-    if ((RE_CLOCK.test(t) || RE_DAYS.test(t) || RE_MMSS_LEFT.test(t) || (RE_ENDS_IN.test(t) && /\d/.test(t))) && !overlaps(out.timers, blk.el)) push(out.timers, blk.el, t);
+    if ((RE_CLOCK.test(t) || RE_DAYS.test(t) || RE_MMSS_LEFT.test(t) || RE_MS_LEFT.test(t) || (RE_ENDS_IN.test(t) && /\d/.test(t))) && !overlaps(out.timers, blk.el)) push(out.timers, blk.el, t);
     if (RE_SCARCITY.test(t) && !overlaps(out.scarcity, blk.el)) push(out.scarcity, blk.el, t);
     if (RE_FEE.test(t) && t.length < 200) push(out.fees, blk.el, t);
     if (RE_MALWARE.test(t)) push(out.malware, blk.el, t);
@@ -175,6 +176,8 @@
     var ce = clickables[c];
     var ct = norm(ce.innerText || ce.value || ce.getAttribute("aria-label"));
     if (!ct || ct.length > 120) continue;
+    // FAQ questions ("Can I return it if I don't like it?") are not decline buttons.
+    if (/\?\s*$/.test(ct) || /^(can|how|what|why|do|does|is|are|will|where|when|which|who|should|could)\b/i.test(ct)) continue;
     for (var r = 0; r < RE_SHAME.length; r++) {
       if (RE_SHAME[r].test(ct)) {
         if (isVisible(ce)) push(out.confirmShaming, ce, ct);
@@ -386,7 +389,8 @@
   out.links = Array.from(linkSet);
 
   // ---- Forced action in page text (prices or buying gated behind sign-up or an app) ----
-  var RE_FORCED_TEXT = /\b((log ?in|login|sign ?in|sign ?up|register)\s+to\s+(see|view|unlock)\s+(the\s+)?(price|prices|offer)|(only|exclusively)\s+(available\s+)?on\s+(our|the)\s+app|download\s+(the|our)\s+app\s+to\s+(buy|order|purchase|continue))\b/i;
+  // Keep in step with FORCED_TEXT in analyze.ts.
+  var RE_FORCED_TEXT = /\b((log ?in|login|sign ?in|sign ?up|register)\s+to\s+(see|view|unlock)\s+(the\s+)?(price|prices)|(buy|order|purchase|shop|ordering|checkout)\s+(is\s+)?(only|exclusively)\s+(available\s+)?on\s+(our|the)\s+app|download\s+(the|our)\s+app\s+to\s+(buy|order|purchase|continue))\b/i;
   out.forcedText = [];
   for (var ft = 0; ft < blocks.length && out.forcedText.length < 2; ft++) {
     if (RE_FORCED_TEXT.test(blocks[ft].text)) push(out.forcedText, blocks[ft].el, blocks[ft].text);
@@ -402,7 +406,9 @@
     legalName:
       /(private\s+limited|pvt\.?\s*ltd|\bllp\b)/i.test(fullText) ||
       /\b[A-Z][\w&'-]+\s+(Limited|Ltd\.?|LIMITED|LTD\.?)(?=\s*($|[\n,.;)|©]|\s+(CIN|GST|All rights|\d)))/m.test(fullText),
-    address: /\b[1-9]\d{2}\s?\d{3}\b/.test(fullText) && /\b(india|road|rd\.?|street|nagar|sector|floor|plot|marg|lane|colony|layout)\b/i.test(fullText),
+    address:
+      /\b[1-9]\d{2}\s?\d{3}\b/.test(fullText) &&
+      /\b(india|road|rd\.?|street|st\.|nagar|sector|floor|plot|marg|lane|colony|layout|vihar|phase|enclave|block|tower|building|bldg|complex|estate|park|bazaar?|chowk|cross|main|ward|district|taluk|mumbai|delhi|bengaluru|bangalore|gurugram|gurgaon|noida|pune|hyderabad|chennai|kolkata|jaipur|ahmedabad|surat|lucknow|indore|kochi|chandigarh|karnataka|maharashtra|haryana|gujarat|tamil nadu|telangana|kerala|uttar pradesh|west bengal|rajasthan|punjab|madhya pradesh|odisha|bihar|assam|goa)\b/i.test(fullText),
     contact: /(\+91[\s-]?)?\b[6-9]\d{4}[\s-]?\d{5}\b|\b1800[\s-]?\d{3}[\s-]?\d{4}\b|[\w.+-]+@[\w-]+\.[\w.]+/.test(fullText),
   };
 
