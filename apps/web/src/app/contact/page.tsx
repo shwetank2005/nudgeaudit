@@ -10,7 +10,7 @@ export default function Contact() {
   const rows = [
     { icon: Mail, title: "Email", body: <a href={`mailto:${site.contactEmail}`}>{site.contactEmail}</a>, note: "Sales, partners, support and data requests. We reply within one working day." },
     { icon: MessageSquareWarning, title: "Grievances", body: <a href={`mailto:${site.contactEmail}?subject=Grievance`}>{site.contactEmail}</a>, note: "Write “Grievance” in the subject. We acknowledge within 48 hours and aim to resolve within one month." },
-    { icon: Building2, title: "Business", body: <>NudgeAudit is a brand of {o.name}, a {o.kind.toLowerCase()}.</>, note: o.address.join(", ") + ", India" },
+    { icon: Building2, title: "Business", body: "NudgeAudit is a brand of Intellipath.", note: o.address.join(", ") + ", India" },
     { icon: ReceiptText, title: "GSTIN", body: o.gstin, note: "Shown on every tax invoice." },
   ];
   return (

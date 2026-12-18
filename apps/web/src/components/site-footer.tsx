@@ -37,7 +37,7 @@ export function SiteFooter() {
             {site.contactEmail}
           </a>
           <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
-            NudgeAudit is a brand of {site.operator.name} ({site.operator.kind.toLowerCase()}), GSTIN {site.operator.gstin}. {site.operator.address.join(", ")}.
+            NudgeAudit is a brand of Intellipath.
           </p>
         </div>
         {COLS.map((c) => (

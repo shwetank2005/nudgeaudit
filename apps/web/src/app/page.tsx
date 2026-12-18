@@ -375,9 +375,8 @@ function Pricing() {
 }
 
 function Trust() {
-  const op = site.operator;
   const cards = [
-    { icon: Building2, title: "A registered Indian business", body: <>NudgeAudit is a brand of {op.name}, a {op.kind.toLowerCase()} in Bengaluru. GSTIN <span className="font-mono text-ink">{op.gstin}</span>.</> },
+    { icon: Building2, title: "A registered Indian business", body: "NudgeAudit is a brand of Intellipath, based in Bengaluru." },
     { icon: ReceiptText, title: "Proper GST invoices", body: "Every paid audit comes with a GST tax invoice, so you can claim input tax credit." },
     { icon: ShieldCheck, title: "A bot that can't buy", body: "It reads public pages and stops before payment. It is blocked in code from opening checkout or payment pages." },
     { icon: KeyRound, title: "Test logins kept locked", body: "If you share a test login for the paid audit, it is encrypted, every use is logged, and it is deleted when we deliver." },
