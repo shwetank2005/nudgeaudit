@@ -16,7 +16,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "NudgeAudit: dark-pattern self-audit, with evidence",
     description: "Free scan of your store against the 13 dark patterns in India's 2023 Guidelines.",
-    images: ["/sample-report-page-1.jpg"],
+    images: ["/sample/cover.jpg"],
   },
 };
 

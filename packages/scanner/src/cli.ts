@@ -71,7 +71,8 @@ program
   .option("--business <name>", "legal name of the business")
   .option("--reviewed-by <name>", "person who reviewed the findings")
   .option("--manual <file>", "store questionnaire and reviewer tests (JSON, see docs/paid-audit-manual-checks.md)")
-  .action(async (dir: string, o: { business?: string; reviewedBy?: string; manual?: string }) => {
+  .option("--sample", "mark every page SAMPLE DATA (for the website's sample report)")
+  .action(async (dir: string, o: { business?: string; reviewedBy?: string; manual?: string; sample?: boolean }) => {
     const out = resolve(dir);
     let r = JSON.parse(await readFile(join(out, "result.json"), "utf8")) as ScanResult;
     if (o.manual) {
@@ -83,7 +84,7 @@ program
     }
     const browser = await chromium.launch();
     try {
-      const f = await writeAuditFiles(r, out, browser, { businessName: o.business, reviewedBy: o.reviewedBy, siteUrl: process.env.SITE_URL });
+      const f = await writeAuditFiles(r, out, browser, { businessName: o.business, reviewedBy: o.reviewedBy, siteUrl: process.env.SITE_URL, sample: o.sample });
       console.log(`Report ${f.reportId}\n  ${f.reportPdf}\n  ${f.certificatePdf}\n  ${f.badgeSvg}`);
     } finally {
       await browser.close();

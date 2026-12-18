@@ -21,6 +21,15 @@ export interface ReportOptions {
   reviewedBy?: string;
   /** Public site base for verify links. */
   siteUrl?: string;
+  /** Mark every page "SAMPLE DATA" (for the public sample report on the website). */
+  sample?: boolean;
+}
+
+/** Adds a "SAMPLE DATA" tag to every page of a rendered report or statement. */
+function markSample(html: string, on?: boolean): string {
+  if (!on) return html;
+  const tag = '<div style="position:absolute;top:4mm;left:50%;transform:translateX(-50%);z-index:5;font:700 7pt/1 Inter,sans-serif;letter-spacing:.14em;color:#b45309;background:#fef3e2;border:1px solid #f2a33a;padding:1.2mm 3mm;border-radius:3mm">SAMPLE DATA · NOT A REAL STORE</div>';
+  return html.replace(/(<section class="page[^"]*">)/g, `$1${tag}`);
 }
 
 export interface ReportFiles {
@@ -441,7 +450,10 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
   ${foot(total, total)}
 </section>`;
 
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>NudgeAudit report ${id} · ${esc(r.host)}</title><style>${CSS}</style></head><body>${cover}${summary}${findingPages.join("")}${evidencePages.join("")}${scopePage}</body></html>`;
+  return markSample(
+    `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>NudgeAudit report ${id} · ${esc(r.host)}</title><style>${CSS}</style></head><body>${cover}${summary}${findingPages.join("")}${evidencePages.join("")}${scopePage}</body></html>`,
+    o.sample,
+  );
 }
 
 export function renderCertificateHtml(r: ScanResult, o: ReportOptions = {}): string {
@@ -462,7 +474,7 @@ export function renderCertificateHtml(r: ScanResult, o: ReportOptions = {}): str
     : r.counts.review
       ? `No “fix now” findings. ${r.counts.review} ${r.counts.review === 1 ? "check has" : "checks have"} items for the store to review.`
       : "No open findings on the pages tested.";
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Self-audit statement ${id} · ${esc(r.host)}</title><style>${CSS}
+  return markSample(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Self-audit statement ${id} · ${esc(r.host)}</title><style>${CSS}
 .cert { border: 1.5px solid var(--ink); border-radius: 5mm; padding: 12mm; position: relative; margin-top: 6mm; }
 .cert .seal { position: absolute; top: 12mm; right: 12mm; }
 .cert dl { display: grid; grid-template-columns: 44mm 1fr; gap: 3mm 6mm; font-size: 10pt; margin: 8mm 0 0; }
@@ -499,7 +511,7 @@ export function renderCertificateHtml(r: ScanResult, o: ReportOptions = {}): str
     <li>It is not legal advice, a government certification, or a guarantee of compliance. NudgeAudit is not affiliated with the Central Consumer Protection Authority.</li>
   </ul>
   ${foot(1, 1)}
-</section></body></html>`;
+</section></body></html>`, o.sample);
 }
 
 export function renderBadgeSvg(r: ScanResult): string {

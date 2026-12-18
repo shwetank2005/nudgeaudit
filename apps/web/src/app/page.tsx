@@ -1,6 +1,9 @@
-import { ArrowRight, ArrowUpRight, Camera, Check, Clock, FileText, Lock, MonitorSmartphone, ScanSearch, ShieldCheck, Timer, X } from "lucide-react";
-import Image from "next/image";
+import { ArrowRight, Building2, Camera, Check, Clock, FileText, KeyRound, Lock, MonitorSmartphone, ReceiptText, ScanSearch, ShieldCheck, Timer, X } from "lucide-react";
 import Link from "next/link";
+import { DeadlineCountdown } from "@/components/deadline-countdown";
+import { CountUp, Reveal } from "@/components/motion";
+import { PatternPlayground } from "@/components/pattern-playground";
+import { ReportPreview } from "@/components/report-preview";
 import { ScanDemo } from "@/components/scan-demo";
 import { ScanForm } from "@/components/scan-form";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
@@ -14,10 +17,12 @@ export default function Home() {
       <Hero />
       <TrustBar />
       <HowItWorks />
+      <SeeIt />
       <Patterns />
-      <Comparison />
       <SampleReport />
+      <Comparison />
       <Pricing />
+      <Trust />
       <Partners />
       <Faq />
       <FinalCta />
@@ -65,6 +70,9 @@ function Hero() {
             <li className="flex items-center gap-1.5"><Lock className="size-3.5" />Public pages only</li>
             <li className="flex items-center gap-1.5"><ShieldCheck className="size-3.5" />Never places an order</li>
           </ul>
+          <div className="mt-8">
+            <DeadlineCountdown />
+          </div>
         </div>
         <div className="min-w-0 animate-fade-up [animation-delay:120ms]">
           <ScanDemo />
@@ -77,17 +85,17 @@ function Hero() {
 
 function TrustBar() {
   const stats = [
-    { k: "13", v: "patterns from the 2023 CCPA Guidelines" },
-    { k: "+4", v: "duties from the 2026 amendment" },
-    { k: "2", v: "devices, desktop and mobile" },
-    { k: "1", v: "dated screenshot per finding" },
+    { n: 13, p: "", v: "patterns from the 2023 CCPA Guidelines" },
+    { n: 4, p: "+", v: "duties from the 2026 amendment" },
+    { n: 2, p: "", v: "devices, desktop and mobile" },
+    { n: 1, p: "", v: "dated screenshot per finding" },
   ];
   return (
     <div className="border-b border-border bg-white">
       <div className="mx-auto grid max-w-6xl grid-cols-2 divide-border px-5 md:grid-cols-4 md:divide-x">
         {stats.map((s) => (
           <div key={s.v} className="px-2 py-8 md:px-6">
-            <p className="text-3xl font-semibold tracking-tight text-ink">{s.k}</p>
+            <CountUp to={s.n} prefix={s.p} className="block text-3xl font-semibold tracking-tight text-ink" />
             <p className="mt-1 text-sm text-muted-foreground">{s.v}</p>
           </div>
         ))}
@@ -104,7 +112,7 @@ function HowItWorks() {
           eyebrow="How it works"
           title={<>A checklist records what you believe. <span className="text-muted-foreground">We record what a shopper sees.</span></>}
         />
-        <div className="mt-14 grid gap-4 md:grid-cols-6">
+        <Reveal className="mt-14 grid gap-4 md:grid-cols-6">
           <Bento className="md:col-span-4" icon={ScanSearch} step="01" title="We visit like a shopper" body="Home, collection, product and cart pages, on desktop and an iPhone-sized screen. One item goes into the cart, and the bot stops before payment.">
             <div className="mt-6 flex flex-wrap gap-2">
               {["/", "/collections/all", "/products/…", "/cart", "checkout ✕"].map((p) => (
@@ -130,7 +138,26 @@ function HowItWorks() {
               <span className="text-muted-foreground">after fixes</span>
             </div>
           </Bento>
-        </div>
+        </Reveal>
+      </div>
+    </section>
+  );
+}
+
+function SeeIt() {
+  return (
+    <section id="see" className="relative scroll-mt-24 overflow-hidden border-t border-border bg-[linear-gradient(180deg,#f6f8fa,#ffffff)] py-24 md:py-32">
+      <div className="mx-auto max-w-6xl px-5">
+        <Reveal>
+          <SectionHead
+            eyebrow="See it in action"
+            title={<>What the bot flags, <span className="text-muted-foreground">and what a fix looks like.</span></>}
+            intro="Pick a pattern, then switch between the flagged version and the fixed one. These are the most common findings on Indian D2C stores."
+          />
+        </Reveal>
+        <Reveal className="mt-12" delay={100}>
+          <PatternPlayground />
+        </Reveal>
       </div>
     </section>
   );
@@ -283,30 +310,17 @@ function SampleReport() {
   return (
     <section id="sample" className="relative scroll-mt-24 overflow-hidden border-y border-border bg-muted/60 py-24 md:py-32">
       <div className="bg-grid-light mask-radial pointer-events-none absolute inset-0" />
-      <div className="relative mx-auto grid max-w-6xl items-center gap-16 px-5 lg:grid-cols-[1fr_1.1fr]">
-        <div>
+      <div className="relative mx-auto max-w-6xl px-5">
+        <Reveal>
           <SectionHead
             eyebrow="Sample report"
             title="What you hand to your lawyer, your board or a marketplace"
-            intro="A cover page with your score, a 17-row check table, and one page per finding with the screenshot, the rule it touches and how to fix it."
+            intro="A cover with your score, all 17 checks in one table, one page per finding with the screenshot and the rule, and a statement you sign."
           />
-          <div className="mt-8 flex flex-wrap items-center gap-3">
-            <Button asChild variant="default" size="lg">
-              <a href="/sample-report.pdf">
-                Open the sample PDF <ArrowUpRight />
-              </a>
-            </Button>
-            <p className="text-sm text-muted-foreground">Sample data, not a real store.</p>
-          </div>
-        </div>
-        <a href="/sample-report.pdf" className="group relative mx-auto block h-[440px] w-full max-w-[520px] md:h-[520px]" aria-label="Open the sample report PDF">
-          <div className="absolute left-[4%] top-6 w-[62%] -rotate-[5deg] overflow-hidden rounded-xl border border-border bg-white shadow-[0_30px_60px_-20px_rgb(11_31_51/0.35)] transition-transform duration-500 group-hover:-rotate-[7deg] group-hover:-translate-x-2">
-            <Image src="/sample-report-page-1.jpg" alt="Sample report cover: score 72 out of 100, 3 issues to fix" width={1075} height={1520} className="w-full" sizes="320px" />
-          </div>
-          <div className="absolute right-[4%] top-0 w-[62%] rotate-[4deg] overflow-hidden rounded-xl border border-border bg-white shadow-[0_30px_60px_-20px_rgb(11_31_51/0.45)] transition-transform duration-500 group-hover:rotate-[6deg] group-hover:translate-x-2">
-            <Image src="/sample-report-page-3.jpg" alt="Sample finding page: cart countdown timer resets on every reload, with screenshot and fix steps" width={1075} height={1520} className="w-full" sizes="320px" />
-          </div>
-        </a>
+        </Reveal>
+        <Reveal className="mt-12" delay={100}>
+          <ReportPreview />
+        </Reveal>
       </div>
     </section>
   );
@@ -355,6 +369,64 @@ function Pricing() {
           ))}
         </div>
         <p className="mt-8 text-center text-sm text-muted-foreground">Prices exclude 18% GST. Paid audits open on 22 December 2026 and are delivered within 48 hours.</p>
+      </div>
+    </section>
+  );
+}
+
+function Trust() {
+  const op = site.operator;
+  const cards = [
+    { icon: Building2, title: "A registered Indian business", body: <>NudgeAudit is a brand of {op.name}, a {op.kind.toLowerCase()} in Bengaluru. GSTIN <span className="font-mono text-ink">{op.gstin}</span>.</> },
+    { icon: ReceiptText, title: "Proper GST invoices", body: "Every paid audit comes with a GST tax invoice, so you can claim input tax credit." },
+    { icon: ShieldCheck, title: "A bot that can't buy", body: "It reads public pages and stops before payment. It is blocked in code from opening checkout or payment pages." },
+    { icon: KeyRound, title: "Test logins kept locked", body: "If you share a test login for the paid audit, it is encrypted, every use is logged, and it is deleted when we deliver." },
+  ];
+  const timeline = [
+    { when: "Nov 2023", what: "CCPA notifies the Dark Patterns Guidelines, naming 13 patterns." },
+    { when: "Jun 2025", what: "CCPA advisory asks e-commerce platforms to self-audit for dark patterns." },
+    { when: "2026", what: "E-Commerce Amendment Rules add a yearly self-audit and four more duties." },
+    { when: "1 Jan 2027", what: "The yearly self-audit applies. Your first statement should be ready.", now: true },
+  ];
+  return (
+    <section id="trust" className="scroll-mt-24 border-y border-border bg-muted/60 py-24 md:py-32">
+      <div className="mx-auto max-w-6xl px-5">
+        <Reveal>
+          <SectionHead
+            eyebrow="Trust and compliance"
+            title="Built in India, for the Indian rules"
+            intro="Every check is mapped to the official text of the Guidelines and Rules. We say plainly what we test, how, and what we can't see."
+          />
+        </Reveal>
+        <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {cards.map((c, i) => (
+            <Reveal key={c.title} delay={i * 80} className="rounded-2xl border border-border bg-white p-6">
+              <span className="grid size-10 place-items-center rounded-xl bg-accent-soft text-accent">
+                <c.icon className="size-5" />
+              </span>
+              <p className="mt-5 font-semibold tracking-tight text-ink">{c.title}</p>
+              <p className="mt-2 text-sm leading-relaxed text-ink-2/80">{c.body}</p>
+            </Reveal>
+          ))}
+        </div>
+        <Reveal className="mt-6 rounded-2xl border border-border bg-white p-6 md:p-8" delay={120}>
+          <p className="font-mono text-xs uppercase tracking-[0.14em] text-muted-foreground">How we got here</p>
+          <ol className="relative mt-6 grid gap-6 md:grid-cols-4 md:gap-4">
+            <span aria-hidden className="absolute left-[7px] top-2 bottom-2 w-px bg-border md:left-0 md:right-0 md:top-[7px] md:bottom-auto md:h-px md:w-auto" />
+            {timeline.map((t) => (
+              <li key={t.when} className="relative pl-7 md:pl-0 md:pt-7">
+                <span className={cn("absolute left-0 top-1 size-[15px] rounded-full border-2 md:top-0", t.now ? "animate-pulse-ring border-accent-bright bg-accent" : "border-border-strong bg-white")} />
+                <p className={cn("text-sm font-semibold", t.now ? "text-accent" : "text-ink")}>{t.when}</p>
+                <p className="mt-1 text-sm leading-relaxed text-ink-2/80">{t.what}</p>
+              </li>
+            ))}
+          </ol>
+          <p className="mt-8 border-t border-border pt-5 text-xs leading-relaxed text-muted-foreground">
+            NudgeAudit helps you carry out your own self-audit. It is not legal advice and not a government certification, and it is not affiliated with the Central Consumer Protection Authority. See our{" "}
+            <Link href="/terms" className="underline underline-offset-2">terms</Link>, <Link href="/privacy" className="underline underline-offset-2">privacy policy</Link> and{" "}
+            <Link href="/contact" className="underline underline-offset-2">contact and grievance details</Link>.
+          </p>
+        </Reveal>
       </div>
     </section>
   );
