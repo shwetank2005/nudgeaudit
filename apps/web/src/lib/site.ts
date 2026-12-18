@@ -15,8 +15,8 @@ export const site = {
     gstin: "29AAKFI0764K1ZY",
     address: ["G1, Gitanjali Pride-2, 6th Cross, 5th Main", "Malleshpalya, Bengaluru, Karnataka 560075"],
   },
-  /** Show Intellipath's address and GSTIN on the Contact page. Off for now; turn on when applying for Razorpay. */
-  showBusinessAddress: false,
+  /** Show Intellipath's legal name, address and GSTIN on the Contact and About pages (needed for the Razorpay website check). */
+  showBusinessAddress: true,
   launchOfferEnds: "31 December 2026",
 };
 
@@ -50,6 +50,7 @@ export const PLANS = [
   {
     name: "Free scan",
     price: "₹0",
+    amount: 0,
     period: "",
     audience: "Every store",
     features: ["Home and product page, desktop", "Score out of 100", "Top three findings with screenshots", "Full list after you enter your email"],
@@ -58,6 +59,7 @@ export const PLANS = [
   {
     name: "Self-audit",
     price: "₹4,999",
+    amount: 4999,
     period: "a year + GST",
     audience: "D2C brands under ₹5 crore revenue",
     features: ["One site, desktop and mobile", "Full walk up to the cart, never pays", "Evidence PDF mapped to all 13 patterns", "Certificate PDF and storefront badge", "One re-scan after your fixes"],
@@ -67,6 +69,7 @@ export const PLANS = [
   {
     name: "Pro",
     price: "₹14,999",
+    amount: 14999,
     period: "a year + GST",
     audience: "Funded brands and multi-brand houses",
     features: ["Up to three domains", "Everything in Self-audit, for each domain", "Automatic re-scan every 3 months", "Priority fix verification"],

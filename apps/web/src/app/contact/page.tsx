@@ -13,8 +13,8 @@ export default function Contact() {
     {
       icon: Building2,
       title: "Business",
-      body: "NudgeAudit is a brand of Intellipath.",
-      note: site.showBusinessAddress ? o.address.join(", ") + ", India" : "Based in Bengaluru, India.",
+      body: site.showBusinessAddress ? `${o.name} (${o.kind.toLowerCase()})` : "NudgeAudit is a brand of Intellipath.",
+      note: site.showBusinessAddress ? `NudgeAudit is a brand of Intellipath. ${o.address.join(", ")}, India.` : "Based in Bengaluru, India.",
     },
     ...(site.showBusinessAddress ? [{ icon: ReceiptText, title: "GSTIN", body: o.gstin, note: "Shown on every tax invoice." }] : []),
   ];
