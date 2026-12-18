@@ -514,10 +514,46 @@ export function renderCertificateHtml(r: ScanResult, o: ReportOptions = {}): str
 </section></body></html>`, o.sample);
 }
 
+/** What the public verify page shows for a delivered statement. Stored with the audit at delivery. */
+export interface StatementSummary {
+  reportId: string;
+  host: string;
+  auditDate: string;
+  pages: string;
+  devices: string;
+  draft: boolean;
+  result: string;
+  reviewed: boolean;
+}
+
+export function statementSummary(r: ScanResult): StatementSummary {
+  const scope = scopeText(r);
+  const open = findingCounts(r).fix;
+  const uncovered = r.counts.not_checked;
+  const draft = open > 0 || uncovered > 0;
+  const result = draft
+    ? [open ? plural(open, "open finding to fix", "open findings to fix") : "", uncovered ? plural(uncovered, "check not yet covered", "checks not yet covered") : ""].filter(Boolean).join("; ")
+    : r.counts.review
+      ? `No “fix now” findings. ${plural(r.counts.review, "check has", "checks have")} items for the store to review.`
+      : "No open findings on the pages tested.";
+  return { reportId: reportId(r), host: r.host, auditDate: r.finishedAt, pages: scope.pages, devices: scope.devices, draft, result, reviewed: !!r.reviewedBy };
+}
+
+export type BadgeState = "expired" | "withdrawn";
+
 export function renderBadgeSvg(r: ScanResult): string {
-  const date = istDate(r.finishedAt);
-  const done = r.counts.fix === 0 && r.counts.not_checked === 0;
-  const line2 = done ? `Completed ${date}` : `In progress · scanned ${date}`;
+  return badgeSvg(r.finishedAt, r.counts.fix === 0 && r.counts.not_checked === 0);
+}
+
+/** The live badge served from the verify page, which changes when a statement expires or is withdrawn. */
+export function renderStatusBadgeSvg(sum: StatementSummary, state?: BadgeState): string {
+  return badgeSvg(sum.auditDate, !sum.draft, state);
+}
+
+function badgeSvg(finishedAt: string, complete: boolean, state?: BadgeState): string {
+  const date = istDate(finishedAt);
+  const done = !state && complete;
+  const line2 = state === "expired" ? `Expired · audited ${date}` : state === "withdrawn" ? "Withdrawn" : done ? `Completed ${date}` : `In progress · scanned ${date}`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 272 72" width="272" height="72" role="img" aria-label="Dark-pattern self-audit ${esc(line2)}. Verify with NudgeAudit.">
   <rect x="0.75" y="0.75" width="270.5" height="70.5" rx="14" fill="#FFFFFF" stroke="#D5DDE3" stroke-width="1.5"/>
   <g transform="translate(12 12) scale(0.75)">

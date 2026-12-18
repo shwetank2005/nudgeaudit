@@ -86,6 +86,8 @@ cat > /etc/cron.d/nudgeaudit <<CRON
 30 2 * * * root /usr/local/bin/nudgeaudit-backup >> /var/log/nudgeaudit-backup.log 2>&1
 # Daily 03:00 IST: run any Pro store's automatic re-scan that is due (every 91 days).
 0 3 * * * nudgeaudit cd $APP/packages/scanner && set -a && . $ETC/scanner.env && set +a && PLAYWRIGHT_BROWSERS_PATH=$APP/.browsers node --disable-warning=ExperimentalWarning dist/cli.js admin quarterly >> $DATA/quarterly.log 2>&1
+# Daily 04:00 IST: delete data past the privacy policy's limits (free scans 90 days, IPs 30 days, paid files 15 months).
+0 4 * * * nudgeaudit cd $APP/packages/scanner && set -a && . $ETC/scanner.env && set +a && node --disable-warning=ExperimentalWarning dist/cli.js admin purge >> $DATA/purge.log 2>&1
 CRON
 
 log "Done"

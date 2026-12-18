@@ -67,6 +67,37 @@ export function publicView(row: ScanRow, unlocked: boolean) {
   };
 }
 
+type FullView = Extract<ReturnType<typeof publicView>, { result: unknown }>["result"];
+const STATUS_WORD = { fix: "Fix", review: "Review", pass: "Pass", not_checked: "Not checked" } as const;
+const escHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+/** The free scan's full list, sent when someone enters their email to unlock it. */
+export function fullListEmail(scanId: string, r: FullView, siteUrl: string) {
+  const site = siteUrl.replace(/\/$/, "");
+  const link = `${site}/scan?id=${encodeURIComponent(scanId)}`;
+  const findings = r.findings.map((f, i) => `${i + 1}. [${f.severity === "fix" ? "Fix" : "Review"}] ${f.checkName}: ${f.title}\n   How to fix: ${f.fix}`);
+  const checks = r.checks.map((c) => `- ${c.name}: ${STATUS_WORD[c.status]}`);
+  const text = [
+    `Your free NudgeAudit scan of ${r.host}: ${r.score}/100.`,
+    "",
+    r.findings.length ? `Findings (${r.findings.length}):` : "No findings on the pages we checked.",
+    ...findings,
+    "",
+    "All checks:",
+    ...checks,
+    "",
+    `Screenshots and details: ${link}`,
+    "",
+    "The free scan reads your home and product page on a laptop screen only. The paid self-audit covers collection and cart pages on desktop and mobile, with a person checking every finding.",
+    "This is not legal advice. Questions? Reply to this email.",
+  ].join("\n");
+  const html = `<p>Your free NudgeAudit scan of <b>${escHtml(r.host)}</b>: <b>${r.score}/100</b>.</p>
+${r.findings.length ? `<ol>${r.findings.map((f) => `<li><b>${f.severity === "fix" ? "Fix" : "Review"}: ${escHtml(f.checkName)}</b>: ${escHtml(f.title)}<br><span style="color:#33475b">How to fix: ${escHtml(f.fix)}</span></li>`).join("")}</ol>` : "<p>No findings on the pages we checked.</p>"}
+<p><a href="${link}">See the screenshots and every check</a></p>
+<p style="color:#5B6B78">The free scan reads your home and product page on a laptop screen only. The paid self-audit covers collection and cart pages on desktop and mobile, with a person checking every finding. This is not legal advice. Questions? Reply to this email.</p>`;
+  return { subject: `Your NudgeAudit scan of ${r.host}: ${r.score}/100`, text, html };
+}
+
 export async function startServer(opts: ServerOptions) {
   const store = new Store(join(opts.dataDir, "nudgeaudit.db"));
   const scansDir = resolve(opts.dataDir, "scans");
@@ -87,11 +118,12 @@ export async function startServer(opts: ServerOptions) {
   });
 
   // ---- Store accounts (paid audit) -------------------------------------------
+  const mailer = createMailer((m) => app.log.info(m));
   registerAccountRoutes(app, {
     db: new AccountDb(join(opts.dataDir, "nudgeaudit.db")),
     dataDir: resolve(opts.dataDir),
     siteUrl: opts.siteUrl,
-    mailer: createMailer((m) => app.log.info(m)),
+    mailer,
     clientIp,
     log: (m) => app.log.warn(m),
   });
@@ -180,8 +212,14 @@ export async function startServer(opts: ServerOptions) {
       if (!row) return reply.code(404).send({ error: "not found" });
       const email = String(req.body?.email ?? "").trim();
       if (!EMAIL.test(email)) return reply.code(400).send({ error: "Enter a valid email address." });
+      const firstForEmail = !store.hasLeadEmail(row.id, email.toLowerCase());
       store.addLead(row.id, email.toLowerCase(), req.body?.marketingConsent === true);
-      return publicView(row, true);
+      const view = publicView(row, true);
+      if (firstForEmail && "result" in view && view.result) {
+        const mail = fullListEmail(row.id, view.result, opts.siteUrl);
+        mailer.send({ to: email, ...mail }).catch((e) => app.log.warn(`full-list mail failed: ${e instanceof Error ? e.message : e}`));
+      }
+      return view;
     },
   );
 

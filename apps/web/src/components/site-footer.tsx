@@ -19,6 +19,7 @@ const COLS = [
       { href: "/contact", label: "Contact" },
       { href: "/terms", label: "Terms" },
       { href: "/privacy", label: "Privacy" },
+      { href: "/refund", label: "Refunds" },
       { href: "/bot", label: "About our scanner bot" },
     ],
   },

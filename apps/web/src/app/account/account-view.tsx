@@ -377,7 +377,22 @@ function AuditSteps({ audit, host, testLoginsEnabled, onChange }: { audit: Audit
                 </a>
               </Button>
             ))}
-            {audit.reportId && <p className="w-full text-xs text-muted-foreground">Report {audit.reportId}, delivered {audit.deliveredAt && date(audit.deliveredAt)}.</p>}
+            {audit.reportId && (
+              <div className="w-full">
+                <p className="text-sm text-ink-2">
+                  Statement {audit.reportId}, delivered {audit.deliveredAt && date(audit.deliveredAt)}. Anyone can check it at{" "}
+                  <a className="text-accent underline underline-offset-2" href={`/v/${audit.reportId}`}>
+                    {site.url.replace(/^https?:\/\//, "")}/v/{audit.reportId}
+                  </a>
+                  .
+                </p>
+                <p className="mt-4 text-sm font-semibold text-ink">Show the badge on your store</p>
+                <p className="mt-1 text-sm text-ink-2">Paste this into your footer. The badge links to your statement and updates itself if the statement expires.</p>
+                <CopyLine
+                  text={`<a href="${site.url}/v/${audit.reportId}" target="_blank" rel="noopener"><img src="${site.url}/v/${audit.reportId}/badge.svg" alt="Dark-pattern self-audit, checked with NudgeAudit" width="272" height="72"></a>`}
+                />
+              </div>
+            )}
           </div>
         )}
       </Step>

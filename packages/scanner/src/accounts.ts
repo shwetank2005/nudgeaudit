@@ -7,7 +7,7 @@
  * never sent back to the browser, and is wiped when the audit is delivered.
  */
 import { randomUUID } from "node:crypto";
-import { copyFile, mkdir } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rm } from "node:fs/promises";
 import { createReadStream, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -16,6 +16,8 @@ import { isPublicHost, normalizeStoreUrl } from "./guard.js";
 import type { Mailer } from "./mailer.js";
 import type { Questionnaire } from "./manual.js";
 import { type AuditKind, migratePlans, Plans } from "./plans.js";
+import { type BadgeState, renderStatusBadgeSvg, type StatementSummary, statementSummary } from "./report.js";
+import type { ScanResult } from "./types.js";
 import { decrypt, encrypt, hashToken, newToken, secretKey } from "./secrets.js";
 
 const LINK_TTL_MS = 15 * 60_000;
@@ -37,7 +39,7 @@ export interface StoreQuestionnaire extends Questionnaire {
 
 interface UserRow { id: string; email: string }
 interface StoreRow { id: string; user_id: string; host: string; business_name: string | null; verify_token: string; verified_at: string | null; verify_method: string | null; created_at: string }
-interface AuditRow { id: string; store_id: string; status: AuditStatus; created_at: string; questionnaire_json: string | null; questionnaire_at: string | null; test_login_enc: string | null; test_login_at: string | null; test_login_wiped_at: string | null; report_id: string | null; delivered_at: string | null; kind: AuditKind; purchase_id: string | null }
+interface AuditRow { id: string; store_id: string; status: AuditStatus; created_at: string; questionnaire_json: string | null; questionnaire_at: string | null; test_login_enc: string | null; test_login_at: string | null; test_login_wiped_at: string | null; report_id: string | null; delivered_at: string | null; kind: AuditKind; purchase_id: string | null; statement_json: string | null; withdrawn_at: string | null; withdrawn_reason: string | null }
 
 export class AccountDb {
   readonly db: DatabaseSync;
@@ -59,6 +61,9 @@ export class AccountDb {
       CREATE TABLE IF NOT EXISTS audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, audit_id TEXT, event TEXT NOT NULL, at TEXT NOT NULL);
     `);
     migratePlans(this);
+    const cols = (this.db.prepare("PRAGMA table_info(audits)").all() as { name: string }[]).map((c) => c.name);
+    for (const c of ["statement_json", "withdrawn_at", "withdrawn_reason"]) if (!cols.includes(c)) this.db.exec(`ALTER TABLE audits ADD COLUMN ${c} TEXT`);
+    this.db.exec("CREATE INDEX IF NOT EXISTS audits_report ON audits(report_id)");
   }
   private now = () => new Date().toISOString();
 
@@ -172,9 +177,28 @@ export class AccountDb {
     this.log(id, "test login wiped");
   }
 
-  markDelivered(id: string, reportId: string) {
-    this.db.prepare("UPDATE audits SET status = 'delivered', delivered_at = ?, report_id = ? WHERE id = ?").run(this.now(), reportId, id);
+  markDelivered(id: string, reportId: string, statement: StatementSummary | null = null) {
+    this.db.prepare("UPDATE audits SET status = 'delivered', delivered_at = ?, report_id = ?, statement_json = ? WHERE id = ?").run(this.now(), reportId, statement ? JSON.stringify(statement) : null, id);
     this.log(id, "delivered");
+  }
+
+  /** The delivered audit behind a statement number, with its store and owner. */
+  auditByReportId(reportId: string): (AuditRow & { host: string; business_name: string | null; email: string }) | undefined {
+    return this.db
+      .prepare("SELECT a.*, s.host, s.business_name, u.email FROM audits a JOIN stores s ON s.id = a.store_id JOIN users u ON u.id = s.user_id WHERE a.report_id = ? AND a.status = 'delivered' ORDER BY a.delivered_at DESC LIMIT 1")
+      .get(reportId) as (AuditRow & { host: string; business_name: string | null; email: string }) | undefined;
+  }
+
+  withdraw(reportId: string, reason: string): boolean {
+    const a = this.auditByReportId(reportId);
+    if (!a) return false;
+    this.db.prepare("UPDATE audits SET withdrawn_at = ?, withdrawn_reason = ? WHERE id = ?").run(this.now(), reason, a.id);
+    this.log(a.id, `statement withdrawn: ${reason}`);
+    return true;
+  }
+
+  storeOwner(storeId: string): UserRow | undefined {
+    return this.db.prepare("SELECT u.id, u.email FROM stores s JOIN users u ON u.id = s.user_id WHERE s.id = ?").get(storeId) as UserRow | undefined;
   }
 
   log(auditId: string, event: string) {
@@ -244,6 +268,8 @@ export interface AccountRouteOptions {
   mailer: Mailer;
   clientIp: (req: FastifyRequest) => string;
   log: (msg: string) => void;
+  /** Where "a store is waiting" alerts go. Defaults to ALERT_EMAIL, then hello@nudgeaudit.in. */
+  alertEmail?: string;
 }
 
 export function registerAccountRoutes(app: FastifyInstance, o: AccountRouteOptions) {
@@ -259,6 +285,35 @@ export function registerAccountRoutes(app: FastifyInstance, o: AccountRouteOptio
     if (!user) void reply.code(401).send({ error: "Please sign in again." });
     return user;
   };
+  const alertTo = o.alertEmail ?? process.env.ALERT_EMAIL ?? "hello@nudgeaudit.in";
+  const alert = (subject: string, lines: string[]) => {
+    const text = `${lines.join("\n")}\n\nSee all audits: npx tsx src/cli.ts admin audits`;
+    void o.mailer
+      .send({ to: alertTo, subject: `[NudgeAudit] ${subject}`, text, html: `<pre style="font:14px/1.5 ui-monospace,monospace">${text.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!)}</pre>` })
+      .catch((e) => o.log(`alert mail failed: ${e instanceof Error ? e.message : e}`));
+  };
+
+  // ---- Public statement check (nudgeaudit.in/v/<id>) --------------------------
+  app.get<{ Params: { id: string } }>(
+    "/api/verify/:id",
+    { config: { rateLimit: { max: 60, timeWindow: "1 minute", keyGenerator: o.clientIp } } },
+    async (req, reply) => {
+      const v = await verifyStatement(db, o.dataDir, req.params.id);
+      if (!v) return reply.code(404).send({ error: "not found" });
+      return reply.header("cache-control", "public, max-age=300").send(v);
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    "/api/verify/:id/badge.svg",
+    { config: { rateLimit: { max: 120, timeWindow: "1 minute", keyGenerator: o.clientIp } } },
+    async (req, reply) => {
+      const svg = await statusBadge(db, o.dataDir, req.params.id);
+      if (!svg) return reply.code(404).send({ error: "not found" });
+      return reply.header("content-type", "image/svg+xml").header("cache-control", "public, max-age=3600").send(svg);
+    },
+  );
+
   const auditView = (a: ReturnType<AccountDb["auditById"]> & object) => ({
     id: a.id,
     kind: a.kind,
@@ -384,7 +439,9 @@ export function registerAccountRoutes(app: FastifyInstance, o: AccountRouteOptio
     if (open) return { id: open.id };
     const allowed = plans.startAudit(user.id, s);
     if (!allowed.ok) return reply.code(402).send({ error: allowed.error });
-    return { id: db.createAudit(s.id, allowed.kind, allowed.purchaseId).id };
+    const created = db.createAudit(s.id, allowed.kind, allowed.purchaseId);
+    alert(`${allowed.kind === "rescan" ? "Re-scan requested" : "Audit started"}: ${s.host}`, [`Store: ${s.host}`, `Account: ${user.email}`, `Audit: ${created.id} (${allowed.kind})`, "", "Next: the store fills in the questionnaire. You'll get another email when it does."]);
+    return { id: created.id };
   });
 
   app.put<{ Params: { id: string } }>("/api/account/audits/:id/questionnaire", async (req, reply) => {
@@ -395,7 +452,18 @@ export function registerAccountRoutes(app: FastifyInstance, o: AccountRouteOptio
     if (a.status === "delivered") return reply.code(400).send({ error: "This audit has been delivered. Start a new one to change answers." });
     const q = parseQuestionnaire(req.body);
     if (typeof q === "string") return reply.code(400).send({ error: q });
+    const first = !a.questionnaire_json;
     db.saveQuestionnaire(a.id, q);
+    if (first)
+      alert(`Ready for review: ${a.host}`, [
+        `Store: ${a.host}`,
+        `Account: ${user.email}`,
+        `Audit: ${a.id} (${a.kind})`,
+        `Signed by: ${q.signedBy}`,
+        `Test login needed: ${q.sellsSubscriptions || q.offersFreeTrials || q.hasAutoRenewal ? "yes" : "no"}`,
+        "",
+        "The site promises delivery within 48 hours. Run the full scan, review it, then: admin deliver " + a.id + " <scanDir>",
+      ]);
     return { ok: true };
   });
 
@@ -458,12 +526,125 @@ export function readTestLogin(db: AccountDb, auditId: string): { loginUrl: strin
   return JSON.parse(decrypt(a.test_login_enc, key));
 }
 
-export async function deliverAudit(db: AccountDb, dataDir: string, auditId: string, scanDir: string, reportId: string) {
+export interface DeliverNotify {
+  mailer: Mailer;
+  siteUrl: string;
+  log?: (msg: string) => void;
+}
+
+/**
+ * Publishes the files to the store's account and wipes its test login. With `notify`,
+ * emails the store owner that the report is ready. Refuses files made for another website.
+ */
+export async function deliverAudit(db: AccountDb, dataDir: string, auditId: string, scanDir: string, reportId: string, notify?: DeliverNotify) {
+  const audit = db.auditById(auditId);
+  if (!audit) throw new Error(`No audit ${auditId}`);
+  const store = db.storeById(audit.store_id)!;
+  let statement: StatementSummary | null = null;
+  if (existsSync(join(scanDir, "result.json"))) {
+    const r = JSON.parse(await readFile(join(scanDir, "result.json"), "utf8")) as ScanResult;
+    const bare = (h: string) => h.toLowerCase().replace(/^www\./, "");
+    if (bare(r.host) !== bare(store.host)) throw new Error(`These files are for ${r.host}, but audit ${auditId} is for ${store.host}. Nothing was delivered.`);
+    statement = statementSummary(r);
+  }
   const out = join(dataDir, "audits", auditId);
   await mkdir(out, { recursive: true });
   for (const f of AUDIT_FILES) await copyFile(join(scanDir, f), join(out, f));
   // Kept (not downloadable) so the next automatic re-scan can say what changed.
   if (existsSync(join(scanDir, "result.json"))) await copyFile(join(scanDir, "result.json"), join(out, "result.json"));
-  db.markDelivered(auditId, reportId);
+  db.markDelivered(auditId, reportId, statement);
   db.wipeTestLogin(auditId);
+  if (notify) {
+    const owner = db.storeOwner(audit.store_id);
+    const site = notify.siteUrl.replace(/\/$/, "");
+    if (owner) {
+      await notify.mailer
+        .send({
+          to: owner.email,
+          subject: `Your NudgeAudit report for ${store.host} is ready`,
+          text: `Your dark-pattern self-audit report for ${store.host} is ready (statement ${reportId}).\n\nDownload the evidence report, your statement and your badge from your account: ${site}/account\n\nAnyone can check your statement at ${site}/v/${reportId}\n\nQuestions? Reply to this email.`,
+          html: `<p>Your dark-pattern self-audit report for <b>${store.host}</b> is ready (statement ${reportId}).</p><p><a href="${site}/account">Open your account</a> to download the evidence report, your statement and your badge.</p><p>Anyone can check your statement at <a href="${site}/v/${reportId}">${site.replace(/^https?:\/\//, "")}/v/${reportId}</a>.</p><p style="color:#5B6B78">Questions? Reply to this email.</p>`,
+        })
+        .catch((e) => notify.log?.(`report-ready mail failed for ${store.host}: ${e instanceof Error ? e.message : e}`));
+    }
+  }
+}
+
+export type VerifyStatus = "valid" | "draft" | "expired" | "withdrawn";
+const STATEMENT_VALID_MS = 365 * 24 * 3600_000;
+
+/** Public facts about a statement for nudgeaudit.in/v/<id>. Nothing private: no email, answers or findings. */
+export async function verifyStatement(db: AccountDb, dataDir: string, reportId: string, now = new Date()) {
+  if (!/^NA-\d{4}-[0-9A-F]{6}$/.test(reportId)) return null;
+  const a = db.auditByReportId(reportId);
+  if (!a) return null;
+  let sum: StatementSummary | null = a.statement_json ? (JSON.parse(a.statement_json) as StatementSummary) : null;
+  if (!sum) {
+    const p = join(dataDir, "audits", a.id, "result.json");
+    if (existsSync(p)) sum = statementSummary(JSON.parse(await readFile(p, "utf8")) as ScanResult);
+  }
+  const auditDate = sum?.auditDate ?? a.delivered_at!;
+  const validUntil = new Date(new Date(auditDate).getTime() + STATEMENT_VALID_MS).toISOString();
+  const status: VerifyStatus = a.withdrawn_at ? "withdrawn" : validUntil < now.toISOString() ? "expired" : sum?.draft ? "draft" : "valid";
+  return {
+    reportId,
+    host: a.host,
+    businessName: a.business_name,
+    status,
+    auditDate,
+    validUntil,
+    deliveredAt: a.delivered_at,
+    kind: a.kind,
+    scope: sum ? { pages: sum.pages, devices: sum.devices } : null,
+    result: sum?.result ?? null,
+    reviewed: sum?.reviewed ?? null,
+    withdrawnAt: a.withdrawn_at,
+  };
+}
+
+export async function statusBadge(db: AccountDb, dataDir: string, reportId: string): Promise<string | null> {
+  const v = await verifyStatement(db, dataDir, reportId);
+  if (!v) return null;
+  const state: BadgeState | undefined = v.status === "expired" || v.status === "withdrawn" ? v.status : undefined;
+  const sum: StatementSummary = { reportId, host: v.host, auditDate: v.auditDate, pages: "", devices: "", draft: v.status === "draft", result: "", reviewed: false };
+  return renderStatusBadgeSvg(sum, state);
+}
+
+export const RETENTION = { freeScanDays: 90, ipDays: 30, paidMonths: 15 };
+
+/**
+ * Deletes what the privacy policy says we keep only for a while. Run daily (admin purge):
+ * free scans after 90 days, IP addresses after 30 days, paid-audit files and answers
+ * 15 months after the statement date, and expired sign-in links and sessions.
+ */
+export async function purgeExpired(db: AccountDb, dataDir: string, o: { now?: Date; dryRun?: boolean } = {}) {
+  const now = o.now ?? new Date();
+  const ago = (days: number) => new Date(now.getTime() - days * 24 * 3600_000).toISOString();
+  const d = db.db;
+  const hasScans = !!d.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'scans'").get();
+  if (!hasScans) d.exec("CREATE TABLE IF NOT EXISTS scans (id TEXT PRIMARY KEY, url TEXT NOT NULL, host TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, finished_at TEXT, result_json TEXT, error TEXT, client_ip TEXT)");
+  const scans = d.prepare("SELECT id FROM scans WHERE created_at < ?").all(ago(RETENTION.freeScanDays)) as { id: string }[];
+  const ips = (d.prepare("SELECT COUNT(*) n FROM scans WHERE client_ip IS NOT NULL AND created_at < ? AND created_at >= ?").get(ago(RETENTION.ipDays), ago(RETENTION.freeScanDays)) as { n: number }).n;
+  const paidCutoff = new Date(now);
+  paidCutoff.setUTCMonth(paidCutoff.getUTCMonth() - RETENTION.paidMonths);
+  const paid = (d.prepare("SELECT id, statement_json, delivered_at FROM audits WHERE status = 'delivered' AND (questionnaire_json IS NOT NULL OR statement_json IS NOT NULL OR delivered_at IS NOT NULL)").all() as { id: string; statement_json: string | null; delivered_at: string }[]).filter((a) => {
+    const date = a.statement_json ? (JSON.parse(a.statement_json) as StatementSummary).auditDate : a.delivered_at;
+    return date < paidCutoff.toISOString() && existsSync(join(dataDir, "audits", a.id));
+  });
+  const summary = { freeScans: scans.length, ipAddresses: ips, paidAudits: paid.length };
+  if (o.dryRun) return summary;
+  for (const s of scans) await rm(join(dataDir, "scans", s.id), { recursive: true, force: true });
+  if (scans.length) {
+    const del = d.prepare("DELETE FROM scans WHERE id = ?");
+    for (const s of scans) del.run(s.id);
+  }
+  d.prepare("UPDATE scans SET client_ip = NULL WHERE client_ip IS NOT NULL AND created_at < ?").run(ago(RETENTION.ipDays));
+  for (const a of paid) {
+    await rm(join(dataDir, "audits", a.id), { recursive: true, force: true });
+    d.prepare("UPDATE audits SET questionnaire_json = NULL, test_login_enc = NULL WHERE id = ?").run(a.id);
+    db.log(a.id, "files and answers deleted (retention)");
+  }
+  d.prepare("DELETE FROM login_links WHERE expires_at < ?").run(now.toISOString());
+  d.prepare("DELETE FROM sessions WHERE expires_at < ?").run(now.toISOString());
+  return summary;
 }

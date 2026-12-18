@@ -91,6 +91,10 @@ export class Store {
       .run(scanId, email, marketingConsent ? 1 : 0, new Date().toISOString());
   }
 
+  hasLeadEmail(scanId: string, email: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM leads WHERE scan_id = ? AND email = ? LIMIT 1").get(scanId, email);
+  }
+
   hasLead(scanId: string): boolean {
     return !!this.db.prepare("SELECT 1 FROM leads WHERE scan_id = ? LIMIT 1").get(scanId);
   }

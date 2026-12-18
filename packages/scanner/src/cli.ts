@@ -5,7 +5,7 @@ import { Command } from "commander";
 import { chromium } from "playwright";
 import { readStoreList, runBatch, storeDirName, writeReports } from "./batch.js";
 import { CHECK_BY_ID } from "./catalogue.js";
-import { AccountDb, deliverAudit, readTestLogin } from "./accounts.js";
+import { AccountDb, deliverAudit, purgeExpired, readTestLogin, verifyStatement } from "./accounts.js";
 import { createMailer } from "./mailer.js";
 import { applyManualChecks, type ManualInput } from "./manual.js";
 import { type PlanId, PLANS, Plans } from "./plans.js";
@@ -201,12 +201,42 @@ admin
   .command("deliver")
   .argument("<auditId>")
   .argument("<scanDir>", "folder with result.json, report.pdf, certificate.pdf, badge.svg")
-  .description("publish the files to the store's account and wipe its test login")
-  .action(async (id: string, dir: string) => {
+  .option("--no-email", "don't email the store owner that the report is ready")
+  .description("publish the files to the store's account, wipe its test login and email the owner")
+  .action(async (id: string, dir: string, o: { email: boolean }) => {
     const db = accountDb();
     const r = JSON.parse(await readFile(join(resolve(dir), "result.json"), "utf8")) as ScanResult;
-    await deliverAudit(db, resolve(process.env.DATA_DIR ?? "data"), id, resolve(dir), reportId(r));
-    console.log(`Delivered ${id}; test login wiped.`);
+    const notify = o.email ? { mailer: createMailer((m) => console.error(m)), siteUrl: process.env.SITE_URL ?? "https://nudgeaudit.in", log: (m: string) => console.error(m) } : undefined;
+    await deliverAudit(db, resolve(process.env.DATA_DIR ?? "data"), id, resolve(dir), reportId(r), notify);
+    console.log(`Delivered ${id} (statement ${reportId(r)}); test login wiped.${notify ? " Owner emailed." : ""}`);
+  });
+
+admin
+  .command("withdraw")
+  .argument("<statementId>", "e.g. NA-2026-1A2B3C")
+  .requiredOption("--reason <text>", "why (kept in the audit log, not shown publicly)")
+  .description("mark a statement as withdrawn: its verify page and live badge say so")
+  .action((id: string, o: { reason: string }) => {
+    if (!accountDb().withdraw(id, o.reason)) throw new Error(`No delivered statement ${id}`);
+    console.log(`Withdrawn ${id}.`);
+  });
+
+admin
+  .command("verify")
+  .argument("<statementId>")
+  .description("show what the public verify page says for a statement")
+  .action(async (id: string) => {
+    const v = await verifyStatement(accountDb(), resolve(process.env.DATA_DIR ?? "data"), id);
+    console.log(v ? JSON.stringify(v, null, 2) : "Not found.");
+  });
+
+admin
+  .command("purge")
+  .option("--dry-run", "only count what would be deleted")
+  .description("delete data past the privacy policy's limits (run daily from cron)")
+  .action(async (o: { dryRun?: boolean }) => {
+    const s = await purgeExpired(accountDb(), resolve(process.env.DATA_DIR ?? "data"), { dryRun: o.dryRun });
+    console.log(`${new Date().toISOString()} ${o.dryRun ? "would delete" : "deleted"}: ${s.freeScans} free scan(s) older than 90 days, IP address on ${s.ipAddresses} scan(s) older than 30 days, files of ${s.paidAudits} paid audit(s) older than 15 months; expired sign-in links and sessions.`);
   });
 
 admin
