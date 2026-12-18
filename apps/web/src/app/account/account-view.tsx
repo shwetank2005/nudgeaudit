@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, CheckCircle2, Copy, Download, KeyRound, Loader2, LogOut, Plus, ShieldCheck, Store } from "lucide-react";
+import { Check, CheckCircle2, Copy, Download, KeyRound, Loader2, Lock, LogOut, Plus, ShieldCheck, Store } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -213,7 +213,7 @@ function StoreCard({ store, testLoginsEnabled, onChange }: { store: StoreInfo; t
             page. On Shopify: Online Store → Themes → Edit code → <code>theme.liquid</code>, just above <code>&lt;/head&gt;</code>.
           </p>
           <CopyLine text={`<meta name="nudgeaudit-verify" content="${store.verifyToken}">`} />
-          <p className="mt-2 text-xs text-muted-foreground">Or sign in with an email address at {store.host} and we&apos;ll confirm it straight away. You can remove the tag after this step.</p>
+          <p className="mt-2 text-sm text-ink-2">Or sign in with an email address at {store.host} and we&apos;ll confirm it straight away. You can remove the tag after this step.</p>
           <Button
             className="mt-4"
             disabled={busy}
@@ -286,7 +286,7 @@ function CopyLine({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="mt-3 flex items-center gap-2 rounded-lg border border-border bg-white p-2 pl-3">
-      <code className="min-w-0 flex-1 truncate font-mono text-xs">{text}</code>
+      <code className="min-w-0 flex-1 break-all font-mono text-[13px] leading-relaxed">{text}</code>
       <Button
         size="sm"
         variant="outline"
@@ -311,9 +311,10 @@ function Step({ n, title, done, active, children }: { n: number; title: string; 
           done ? "border-accent bg-accent text-white" : active ? "border-accent text-accent" : "border-border text-muted-foreground",
         )}
       >
-        {done ? <Check className="size-4" /> : n}
+        {done ? <Check className="size-4" /> : !active ? <Lock className="size-3.5" /> : n}
       </span>
-      <p className={cn("pt-1 font-semibold", !done && !active && "text-muted-foreground")}>{title}</p>
+      <p className="pt-1 font-semibold text-ink">{title}</p>
+      {!done && !active && n > 1 && <p className="mt-0.5 text-sm text-ink-2">Unlocks after step {n - 1}</p>}
       {children && <div className="mt-3">{children}</div>}
     </li>
   );

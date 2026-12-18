@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { Check, Scale, ShieldAlert, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import Image from "next/image";
 import { cn } from "@/lib/utils";
@@ -163,7 +163,7 @@ export function PatternPlayground() {
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
-      <div className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none] lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0 lg:pb-0" role="tablist" aria-label="Dark pattern examples">
+      <div className="flex flex-wrap gap-2 lg:flex-col" role="tablist" aria-label="Dark pattern examples">
         {EXAMPLES.map((e, i) => {
           const on = e.id === active;
           return (
@@ -224,8 +224,8 @@ export function PatternPlayground() {
             {fixed ? "How to fix it" : "Finding: fix before 1 January"}
           </p>
           <p className="mt-1.5 text-sm leading-relaxed text-ink-2">{fixed ? ex.fix : ex.seen}</p>
-          <p className="mt-3 flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
-            {fixed ? <Check className="size-3" /> : <X className="size-3" />}
+          <p className="mt-3 flex items-center gap-1.5 text-[13px] font-medium text-ink">
+            <Scale className="size-4 shrink-0 text-ink-2" />
             {ex.rule}
           </p>
         </div>

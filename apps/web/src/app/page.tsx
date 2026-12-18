@@ -33,12 +33,12 @@ export default function Home() {
 function SectionHead({ eyebrow, title, intro, center, dark }: { eyebrow: string; title: React.ReactNode; intro?: React.ReactNode; center?: boolean; dark?: boolean }) {
   return (
     <div className={cn("max-w-2xl", center && "mx-auto text-center")}>
-      <p className={cn("mb-4 inline-flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.14em]", dark ? "text-accent-bright" : "text-accent")}>
+      <p className={cn("mb-4 inline-flex items-center gap-2 font-mono text-[13px] font-medium uppercase tracking-[0.12em]", dark ? "text-accent-bright" : "text-[#0B7A6B]")}>
         <span className={cn("h-px w-5", dark ? "bg-accent-bright/60" : "bg-accent/60")} />
         {eyebrow}
       </p>
       <h2 className={cn("text-balance text-[2rem] font-semibold leading-[1.1] tracking-[-0.025em] md:text-[2.75rem]", dark ? "text-white" : "text-ink")}>{title}</h2>
-      {intro && <p className={cn("mt-5 text-pretty text-lg leading-relaxed", dark ? "text-white/60" : "text-ink-2/80")}>{intro}</p>}
+      {intro && <p className={cn("mt-5 text-pretty text-lg leading-relaxed", dark ? "text-white/75" : "text-ink-2")}>{intro}</p>}
     </div>
   );
 }
@@ -61,7 +61,7 @@ function Hero() {
           <h1 className="text-balance text-[2.6rem] font-semibold leading-[1.02] tracking-[-0.035em] md:text-[4rem]">
             Find the dark patterns <span className="text-gradient">before your customers do.</span>
           </h1>
-          <p className="mt-6 max-w-xl text-pretty text-lg leading-relaxed text-white/60">
+          <p className="mt-6 max-w-xl text-pretty text-lg leading-relaxed text-white/75">
             NudgeAudit walks your store like a shopper, checks it against all 13 patterns in India&apos;s 2023 Guidelines, and saves a dated screenshot for every finding.
           </p>
           <ScanForm dark className="mt-9 max-w-xl" />
@@ -134,9 +134,15 @@ function HowItWorks() {
               <X className="size-4 shrink-0" /> Stops at the cart. Checkout and payment are never opened.
             </p>
           </Bento>
-          <Bento className="md:col-span-2" icon={Timer} step="02" title="Timers are watched" body="We reload as a fresh visitor. A countdown that restarts is flagged as false urgency." />
+          <Bento className="md:col-span-2" icon={Timer} step="02" title="Timers are watched" body="We come back as a fresh visitor. A countdown that restarts is flagged as false urgency.">
+            <div className="mt-5 grid gap-2 text-sm">
+              <p className="flex items-center justify-between rounded-lg bg-muted px-3 py-2"><span className="text-ink-2">Visit 1</span><span className="font-mono font-semibold text-ink">14:59 left</span></p>
+              <p className="flex items-center justify-between rounded-lg bg-muted px-3 py-2"><span className="text-ink-2">Visit 2, minutes later</span><span className="font-mono font-semibold text-ink">14:59 left</span></p>
+              <p className="flex items-center gap-1.5 font-semibold text-danger"><X className="size-4" /> Restarts for everyone: a fake deadline</p>
+            </div>
+          </Bento>
           <Bento className="md:col-span-2" icon={Camera} step="03" title="Evidence, not opinions" body="Each finding is a dated, marked-up screenshot you can show a lawyer or marketplace." />
-          <Bento className="md:col-span-4" icon={FileText} step="04" title="Fix, re-scan, publish" body="You get a plain-language fix list. After your changes we re-scan, and you publish a certificate page stating the date, scope, method and limits.">
+          <Bento className="md:col-span-4" icon={FileText} step="04" title="Fix, re-scan, publish" body="You get a plain-language fix list. After your changes we re-scan, and you get a certificate PDF and storefront badge stating the date, scope, method and limits.">
             <div className="mt-6 flex items-center gap-3 text-sm">
               <ScoreChip n={62} tone="warn" />
               <ArrowRight className="size-4 text-muted-foreground" />
@@ -178,7 +184,7 @@ function ScoreChip({ n, tone }: { n: number; tone: "warn" | "ok" }) {
       )}
     >
       {n}
-      <span className="text-xs font-normal opacity-70">/100</span>
+      <span className="text-sm font-medium opacity-80">/100</span>
     </span>
   );
 }
@@ -190,10 +196,10 @@ function Bento({ className, icon: Icon, step, title, body, children }: { classNa
         <span className="grid size-10 place-items-center rounded-xl border border-border bg-muted text-accent transition-colors group-hover:border-accent/30 group-hover:bg-accent-soft">
           <Icon className="size-5" />
         </span>
-        <span className="font-mono text-xs text-muted-foreground">{step}</span>
+        <span className="font-mono text-sm font-semibold text-accent">{step}</span>
       </div>
       <h3 className="mt-6 text-lg font-semibold tracking-tight text-ink">{title}</h3>
-      <p className="mt-2 max-w-lg text-[15px] leading-relaxed text-ink-2/80">{body}</p>
+      <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{body}</p>
       {children}
     </div>
   );
@@ -224,7 +230,7 @@ function Patterns() {
           {PATTERNS.map((p, i) => (
             <div key={p.name} className="p-6 transition-colors hover:bg-muted/40">
               <div className="flex items-center justify-between gap-3">
-                <span className="font-mono text-xs text-muted-foreground">{String(i + 1).padStart(2, "0")}</span>
+                <span className="font-mono text-sm text-ink-2/70">{String(i + 1).padStart(2, "0")}</span>
                 <span className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-2">
                   <span className={cn("size-2 rounded-full", dot[p.publicScan])} />
                   {label[p.publicScan]}
@@ -236,12 +242,12 @@ function Patterns() {
             </div>
           ))}
           <div className="hidden flex-col justify-center bg-ink-950! p-6 text-white lg:flex lg:col-span-2">
-            <p className="font-mono text-xs uppercase tracking-[0.14em] text-accent-bright">2026 amendment</p>
+            <p className="font-mono text-[13px] uppercase tracking-[0.12em] text-accent-bright">2026 amendment</p>
             <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4">
               {DUTIES.map((d) => (
                 <div key={d.name}>
                   <p className="flex items-center gap-2 text-sm font-semibold"><Check className="size-4 text-accent-bright" />{d.name}</p>
-                  <p className="mt-1 pl-6 text-xs leading-relaxed text-white/55">{d.description}</p>
+                  <p className="mt-1 pl-6 text-sm leading-relaxed text-white/75">{d.description}</p>
                 </div>
               ))}
             </div>
@@ -266,7 +272,7 @@ function Comparison() {
     ["Evidence", "None", "Dated screenshot for each finding"],
     ["Other 1 January duties", "Partial", "Prior price, grievance officer, origin, business details"],
     ["Platforms", "Usually Shopify only", "Shopify, WooCommerce and custom sites, up to the cart"],
-    ["Certificate", "Generic badge", "Public page with date, scope, method and limits"],
+    ["Certificate", "Generic badge", "Certificate PDF with date, scope, method and limits"],
     ["After the fix", "Nothing", "Re-scan confirms the fix"],
   ];
   return (
@@ -393,7 +399,7 @@ function Pricing() {
             </div>
           ))}
         </div>
-        <p className="mt-8 text-center text-sm text-muted-foreground">Prices exclude 18% GST. Paid audits open on 22 December 2026 and are delivered within 48 hours.</p>
+        <p className="mt-8 text-center text-[15px] text-ink">Prices exclude 18% GST. Paid audits open on 22 December 2026 and are delivered within 48 hours.</p>
       </div>
     </section>
   );
@@ -434,7 +440,7 @@ function Trust() {
           ))}
         </div>
         <Reveal className="mt-6 rounded-2xl border border-border bg-white p-6 md:p-8" delay={120}>
-          <p className="font-mono text-xs uppercase tracking-[0.14em] text-muted-foreground">How we got here</p>
+          <p className="font-mono text-[13px] uppercase tracking-[0.12em] text-ink-2">How we got here</p>
           <ol className="relative mt-6 grid gap-6 md:grid-cols-4 md:gap-4">
             <span aria-hidden className="absolute left-[7px] top-2 bottom-2 w-px bg-border md:left-0 md:right-0 md:top-[7px] md:bottom-auto md:h-px md:w-auto" />
             {timeline.map((t) => (
@@ -445,7 +451,7 @@ function Trust() {
               </li>
             ))}
           </ol>
-          <p className="mt-8 border-t border-border pt-5 text-xs leading-relaxed text-muted-foreground">
+          <p className="mt-8 border-t border-border pt-5 text-sm leading-relaxed text-ink-2">
             NudgeAudit helps you carry out your own self-audit. It is not legal advice and not a government certification, and it is not affiliated with the Central Consumer Protection Authority. See our{" "}
             <Link href="/terms" className="underline underline-offset-2">terms</Link>, <Link href="/privacy" className="underline underline-offset-2">privacy policy</Link> and{" "}
             <Link href="/contact" className="underline underline-offset-2">contact and grievance details</Link>.
@@ -471,9 +477,9 @@ function Partners() {
         <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 backdrop-blur">
           <p className="flex items-baseline gap-2">
             <span className="text-[2.75rem] font-semibold leading-none tracking-[-0.03em]">₹1,999</span>
-            <span className="text-sm text-white/50">per audit + GST</span>
+            <span className="text-sm text-white/75">per audit + GST</span>
           </p>
-          <p className="mt-2 text-sm text-white/50">In packs of 10</p>
+          <p className="mt-2 text-sm text-white/75">In packs of 10</p>
           <ul className="mt-7 space-y-3 border-t border-white/10 pt-7 text-sm text-white/80">
             {["Report and certificate under your firm's name", "Order and track audits from one dashboard", "Re-scan after your client's fixes", "You set the price your client pays"].map((f) => (
               <li key={f} className="flex gap-2.5">
@@ -499,7 +505,7 @@ function Faq() {
     ],
     [
       "Does NudgeAudit certify my store?",
-      "No. The rules ask you to audit yourself; they don't name an auditor or a certificate format. NudgeAudit gives you the evidence for that self-audit and a certificate page that states exactly what was checked, when and how. It is not legal advice or a government certification.",
+      "No. The rules ask you to audit yourself; they don't name an auditor or a certificate format. NudgeAudit gives you the evidence for that self-audit and a certificate PDF that states exactly what was checked, when and how. It is not legal advice or a government certification.",
     ],
     [
       "Will your bot place orders or change anything on my store?",
@@ -545,7 +551,7 @@ function FinalCta() {
         <div className="relative mx-auto max-w-2xl">
           <MonitorSmartphone className="mx-auto size-8 text-accent-bright" />
           <h2 className="mt-6 text-balance text-[2rem] font-semibold leading-[1.1] tracking-[-0.025em] md:text-[2.75rem]">See what a shopper sees on your store</h2>
-          <p className="mt-4 text-lg text-white/60">Two minutes, free, and no sign-up to see your score.</p>
+          <p className="mt-4 text-lg text-white/75">{site.freeScanOpen ? "Two minutes, free, and no sign-up to see your score." : "Free scans open very soon. Leave your email and we will scan your store first."}</p>
           <ScanForm dark idSuffix="cta" className="mx-auto mt-9 max-w-xl text-left" />
         </div>
       </div>

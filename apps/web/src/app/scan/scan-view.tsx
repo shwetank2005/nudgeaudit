@@ -109,7 +109,7 @@ function Progress({ scan, elapsed, fallbackHost }: { scan: ApiScan | null; elaps
           </li>
         ))}
       </ol>
-      <p className="mt-8 text-xs text-muted-foreground">{elapsed}s elapsed. Our bot only reads public pages and never places an order.</p>
+      <p className="mt-8 text-sm text-ink-2">{elapsed}s elapsed. Our bot only reads public pages and never places an order.</p>
     </Card>
   );
 }
@@ -188,7 +188,7 @@ function Result({ scan, onUnlocked }: { scan: ApiScan; onUnlocked: (s: ApiScan) 
               <div>
                 <p className="font-medium">
                   {c.name}
-                  {c.kind === "duty" && <span className="ml-2 text-xs font-normal text-muted-foreground">2026 amendment</span>}
+                  {c.kind === "duty" && <span className="ml-2 whitespace-nowrap text-xs font-normal text-muted-foreground">2026 amendment</span>}
                 </p>
                 <p className="mt-0.5 text-sm text-muted-foreground">{c.note ?? c.description}</p>
               </div>
@@ -202,7 +202,7 @@ function Result({ scan, onUnlocked }: { scan: ApiScan; onUnlocked: (s: ApiScan) 
         <h2 className="text-xl font-semibold tracking-[-0.025em]">This free scan looked at two pages</h2>
         <p className="mt-2 max-w-2xl text-ink-2">
           The paid self-audit walks your collection, product and cart pages on desktop and mobile, up to the cart, and gives you an
-          evidence PDF, a certificate page and a re-scan after your fixes. Every finding is checked by a person before it reaches you.
+          evidence PDF, a certificate PDF and a re-scan after your fixes. Every finding is checked by a person before it reaches you.
         </p>
         <div className="mt-6 flex flex-wrap gap-3">
           <Button asChild variant="accent">
@@ -213,7 +213,7 @@ function Result({ scan, onUnlocked }: { scan: ApiScan; onUnlocked: (s: ApiScan) 
           </Button>
         </div>
       </section>
-      <p className="text-xs leading-relaxed text-muted-foreground">
+      <p className="text-sm leading-relaxed text-ink-2">
         Automated findings can be wrong. Items marked &quot;Review&quot; need a person to confirm them. This scan is a self-audit aid, not legal
         advice or a certification.
       </p>
