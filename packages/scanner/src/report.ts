@@ -118,7 +118,7 @@ h3 { font-size: 11.5pt; margin: 0 0 2mm; }
 .score .num { font-size: 44pt; font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
 .score .of { font-size: 10pt; color: rgba(255,255,255,.6); }
 .band { display: inline-block; margin-top: 3mm; font-size: 8.5pt; font-weight: 700; padding: 1mm 3mm; border-radius: 3mm; }
-.band.low_risk { background: var(--teal-soft); color: var(--teal); } .band.needs_attention { background: var(--amber-soft); color: var(--amber); } .band.high_risk { background: var(--red-soft); color: var(--red); }
+.band.partial { background: rgba(255,255,255,.14); color: #fff; } .band.low_risk { background: var(--teal-soft); color: var(--teal); } .band.needs_attention { background: var(--amber-soft); color: var(--amber); } .band.high_risk { background: var(--red-soft); color: var(--red); }
 .countlabel { font-size: 7.5pt; text-transform: uppercase; letter-spacing: .06em; color: rgba(255,255,255,.55); margin-bottom: 3mm; }
 .countnote { font-size: 8.5pt; color: rgba(255,255,255,.7); margin-top: 4mm; }
 .counts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4mm; align-content: center; }
@@ -262,6 +262,7 @@ function headline(r: ScanResult): string {
   const f = findingCounts(r);
   if (r.error) return "We could not complete this scan";
   if (f.fix) return `${plural(f.fix, "finding", "findings")} to fix before your certificate goes live`;
+  if (r.partial) return `Partial scan: ${r.partial.missing.map((k) => (k === "cart" ? "the cart" : `the ${k} page`)).join(" and ")} could not be checked`;
   if (f.review) return `No clear breaches found. ${plural(f.review, "finding needs", "findings need")} a closer look`;
   return "No dark patterns found on the pages we tested";
 }
@@ -340,7 +341,7 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
   <h1>${esc(headline(r))}</h1>
   <div class="store">${esc(r.host)}${o.businessName ? ` &nbsp;·&nbsp; ${esc(o.businessName)}` : ""}</div>
   <div class="scorecard">
-    <div class="score"><div class="num">${r.score}</div><div class="of">out of 100</div><div class="band ${r.band}">${BAND_LABEL[r.band]}</div></div>
+    <div class="score"><div class="num">${r.score}</div><div class="of">out of 100</div><div class="band ${r.partial ? "partial" : r.band}">${r.partial ? "Partial scan" : BAND_LABEL[r.band]}</div></div>
     <div>
       <div class="countlabel">Findings, and the 17 checks</div>
       <div class="counts">

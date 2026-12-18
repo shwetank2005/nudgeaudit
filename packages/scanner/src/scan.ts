@@ -15,6 +15,7 @@ import {
   popupSignature,
   rankFindings,
   scoreChecks,
+  partialCoverage,
   storeSubdomain,
   type DraftFinding,
 } from "./analyze.js";
@@ -158,6 +159,8 @@ class StoreScan {
       pages: this.pages,
       ...(error ? { error } : {}),
     };
+    const partial = partialCoverage(result);
+    if (partial) result.partial = partial;
     await writeFile(join(this.opts.outDir, "result.json"), JSON.stringify(result, null, 2));
     return result;
   }

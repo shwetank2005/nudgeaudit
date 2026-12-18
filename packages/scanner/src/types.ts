@@ -102,6 +102,11 @@ export interface ScanResult {
   declaredBy?: string;
   /** Set when the scan as a whole failed (site down, blocked, robots disallows home). */
   error?: string;
+  /**
+   * Pages the scan should have checked but did not (robots.txt forbids them, or none was found).
+   * The score then covers less than usual and must be shown as "Partial", never as a clean result.
+   */
+  partial?: { missing: PageKind[]; reasons: string[] };
 }
 
 /** quick: home + product, desktop only (free scan). full: home, collection, product, cart on desktop + mobile (outreach batch). */

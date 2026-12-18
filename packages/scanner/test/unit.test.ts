@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildChecks, classifyPreChecked, couldBeProductPath, dedupeKey, GRIEVANCE_TEXT, grievanceCandidates, scoreChecks, storeSubdomain } from "../src/analyze.js";
+import { buildChecks, classifyPreChecked, couldBeProductPath, dedupeKey, GRIEVANCE_TEXT, grievanceCandidates, partialCoverage, scoreChecks, storeSubdomain } from "../src/analyze.js";
 import { readStoreList } from "../src/batch.js";
 import { parseCsv, toCsv } from "../src/csv.js";
 import { isCheckoutUrl, isPrivateAddress, normalizeStoreUrl } from "../src/guard.js";
@@ -225,5 +225,23 @@ describe("invoice", async () => {
   });
   it("rejects a GSTIN from another state", () => {
     expect(validateInvoice({ ...base, buyer: { ...base.buyer, gstin: "27ABCDE1234F1Z5" } }).join()).toMatch(/state code/);
+  });
+});
+
+describe("partial coverage", () => {
+  const page = (kind: "home" | "product" | "cart", ok = true, skippedByRobots = false) => ({ kind, viewport: "desktop" as const, url: "u", ok, skippedByRobots });
+  it("marks a full scan partial when robots.txt keeps us out of the cart", () => {
+    const p = partialCoverage({ mode: "full", pages: [page("home"), page("product"), page("cart", false, true)] });
+    expect(p?.missing).toEqual(["cart"]);
+    expect(p?.reasons[0]).toMatch(/robots\.txt/);
+  });
+  it("marks a scan partial when no product page was reached", () => {
+    expect(partialCoverage({ mode: "quick", pages: [page("home")] })?.missing).toEqual(["product"]);
+    expect(partialCoverage({ mode: "full", pages: [page("home")] })?.missing).toEqual(["product", "cart"]);
+  });
+  it("is not partial when product (and cart in full mode) were checked, or the scan failed", () => {
+    expect(partialCoverage({ mode: "quick", pages: [page("home"), page("product")] })).toBeUndefined();
+    expect(partialCoverage({ mode: "full", pages: [page("home"), page("product"), page("cart")] })).toBeUndefined();
+    expect(partialCoverage({ mode: "full", pages: [page("home")], error: "x" })).toBeUndefined();
   });
 });

@@ -42,6 +42,8 @@ export interface ApiScan {
     durationMs: number;
     score: number;
     band: "low_risk" | "needs_attention" | "high_risk";
+    /** Set when the product page (or cart) couldn't be checked: the score covers less than usual. */
+    partial?: { missing: string[]; reasons: string[] } | null;
     counts: Record<Status, number>;
     checks: ApiCheck[];
     totalFindings: number;

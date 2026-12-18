@@ -6,6 +6,7 @@ import rateLimit from "@fastify/rate-limit";
 import Fastify from "fastify";
 import { chromium, type Browser } from "playwright";
 import { AccountDb, registerAccountRoutes } from "./accounts.js";
+import { partialCoverage } from "./analyze.js";
 import { CHECK_BY_ID } from "./catalogue.js";
 import { Store, type ScanRow } from "./db.js";
 import { isPublicHost, normalizeStoreUrl } from "./guard.js";
@@ -55,6 +56,7 @@ export function publicView(row: ScanRow, unlocked: boolean) {
       mode: r.mode,
       score: r.score,
       band: r.band,
+      partial: r.partial ?? partialCoverage(r) ?? null,
       counts: r.counts,
       checks: r.checks.map((c) => ({ ...c, description: CHECK_BY_ID[c.check].description, fix: CHECK_BY_ID[c.check].fix, kind: CHECK_BY_ID[c.check].kind })),
       totalFindings: r.findings.length,

@@ -142,7 +142,7 @@ const BAND = {
 
 function Result({ scan, onUnlocked }: { scan: ApiScan; onUnlocked: (s: ApiScan) => void }) {
   const r = scan.result!;
-  const band = BAND[r.band];
+  const band = r.partial ? { label: "Partial scan", cls: "bg-white/15 text-white" } : BAND[r.band];
   const hidden = r.totalFindings - r.findings.length;
   return (
     <div className="space-y-8">
@@ -167,6 +167,17 @@ function Result({ scan, onUnlocked }: { scan: ApiScan; onUnlocked: (s: ApiScan) 
             <Stat n={r.counts.pass} label="Passed" border="border-accent-bright" />
           </div>
         </div>
+        {r.partial && (
+          <div className="mt-8 rounded-xl border border-white/15 bg-white/5 p-4 text-sm leading-relaxed text-white/85">
+            <p className="font-semibold text-white">This score covers less than a normal scan.</p>
+            <ul className="mt-1 list-disc pl-5">
+              {r.partial.reasons.map((x) => (
+                <li key={x}>{x.charAt(0).toUpperCase() + x.slice(1)}.</li>
+              ))}
+            </ul>
+            <p className="mt-1">Checks on those pages are marked “not checked”, not passed. Don&apos;t read a high score here as a clean result.</p>
+          </div>
+        )}
         </div>
       </section>
 

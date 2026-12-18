@@ -519,3 +519,16 @@ export function storeSubdomain(sameSiteLinks: string[], siblingLinks: string[]):
   if (sameSiteLinks.length > 8) return null;
   return siblingLinks.find((u) => /^https?:\/\/(shop|store|buy|order|eshop|estore)\./i.test(u)) ?? null;
 }
+
+/** Pages a scan must check for its score to stand on its own: the product page, and the cart in a full scan. */
+export function partialCoverage(r: Pick<ScanResult, "mode" | "pages" | "error">): ScanResult["partial"] {
+  if (r.error) return undefined;
+  const need: PageKind[] = r.mode === "full" ? ["product", "cart"] : ["product"];
+  const missing = need.filter((k) => !r.pages.some((p) => p.kind === k && p.viewport === "desktop" && p.ok));
+  if (!missing.length) return undefined;
+  const reasons = missing.map((k) => {
+    const label = k === "product" ? "product page" : k === "cart" ? "cart" : `${k} page`;
+    return r.pages.some((p) => p.kind === k && p.skippedByRobots) ? `${label} not checked: the site's robots.txt asks scanners to stay out` : `${label} not checked: we couldn't find one to open`;
+  });
+  return { missing, reasons };
+}

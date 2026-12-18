@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, type Browser } from "playwright";
+import { partialCoverage } from "./analyze.js";
 import { CHECK_BY_ID } from "./catalogue.js";
 import { parseCsv, toCsv } from "./csv.js";
 import { normalizeStoreUrl } from "./guard.js";
@@ -167,7 +168,7 @@ export async function writeReports(outRoot: string): Promise<void> {
   for (const d of dirs) if (!byDir.has(d)) rows.push({ store: { url: d, extra: {} }, dir: d, result: await readResult(join(outRoot, "stores", d)) });
 
   const header = [
-    "brand", "url", "priority", "status", "platform", "score", "band", "fix_count", "review_count",
+    "brand", "url", "priority", "status", "platform", "score", "band", "fix_count", "review_count", "not_checked_pages",
     "top_finding", "top_finding_pattern", "top_screenshot", "error", "scanned_at",
   ];
   const lines: (string | number | null | undefined)[][] = [header];
@@ -175,9 +176,9 @@ export async function writeReports(outRoot: string): Promise<void> {
     const top = r?.findings[0];
     lines.push([
       store.brand, store.url, store.priority,
-      !r ? "not_scanned" : r.error ? "error" : "ok",
+      !r ? "not_scanned" : r.error ? "error" : partialCoverage(r) ? "partial" : "ok",
       r?.platform, r?.error ? null : r?.score, r?.error ? null : r?.band,
-      r?.error ? null : r?.counts.fix, r?.error ? null : r?.counts.review,
+      r?.error ? null : r?.counts.fix, r?.error ? null : r?.counts.review, r ? partialCoverage(r)?.missing.join("+") : null,
       top?.title, top ? CHECK_BY_ID[top.check].name : null,
       top?.screenshot ? `stores/${dir}/${top.screenshot}` : null,
       r?.error, r?.finishedAt,
@@ -210,7 +211,7 @@ function reviewHtml(rows: { store: StoreRow; dir: string; result: ScanResult | n
       const fs = r!.findings.slice(0, 3);
       return `<section class="store" data-host="${esc(r!.host)}">
   <header><h2>${esc(store.brand ?? r!.host)}</h2><a href="${esc(r!.finalUrl)}" target="_blank" rel="noreferrer">${esc(r!.host)}</a>
-  <span class="score band-${esc(r!.band)}">${r!.score}/100</span><span class="muted">${r!.counts.fix} fix · ${r!.counts.review} review · ${esc(r!.platform)}</span></header>
+  <span class="score band-${esc(r!.band)}">${r!.score}/100</span>${partialCoverage(r!) ? `<span class="score" style="background:#EEF1F4;color:#33475b">Partial: ${esc(partialCoverage(r!)!.missing.join(" + "))} not checked</span>` : ""}<span class="muted">${r!.counts.fix} fix · ${r!.counts.review} review · ${esc(r!.platform)}</span></header>
   <div class="findings">${fs
     .map(
       (f) => `<article class="finding sev-${f.severity}">
