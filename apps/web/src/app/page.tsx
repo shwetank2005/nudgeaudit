@@ -134,7 +134,7 @@ function HowItWorks() {
               <X className="size-4 shrink-0" /> Stops at the cart. Checkout and payment are never opened.
             </p>
           </Bento>
-          <Bento className="md:col-span-2" icon={Timer} step="02" title="Timers are watched" body="We come back as a fresh visitor. A countdown that restarts is flagged as false urgency.">
+          <Bento className="md:col-span-2" icon={Timer} step="02" title="Timers are watched" body="In the paid audit we come back as a fresh visitor. A countdown that restarts is flagged as false urgency.">
             <div className="mt-5 grid gap-2 text-sm">
               <p className="flex items-center justify-between rounded-lg bg-muted px-3 py-2"><span className="text-ink-2">Visit 1</span><span className="font-mono font-semibold text-ink">14:59 left</span></p>
               <p className="flex items-center justify-between rounded-lg bg-muted px-3 py-2"><span className="text-ink-2">Visit 2, minutes later</span><span className="font-mono font-semibold text-ink">14:59 left</span></p>
@@ -363,10 +363,6 @@ function Pricing() {
           eyebrow="Pricing"
           title="Priced for a founder, not a legal budget"
         />
-        <p className="mx-auto mt-8 flex w-fit max-w-full flex-wrap items-center justify-center gap-2 rounded-xl border border-accent/30 bg-accent-soft px-5 py-3 text-center text-base font-medium text-ink">
-          <span className="rounded-full bg-accent px-2.5 py-0.5 text-sm font-semibold text-white">Launch offer</span>
-          Pay by {site.launchOfferEnds} and get Pro for the Self-audit price.
-        </p>
         <div className="mt-14 grid items-stretch gap-5 md:grid-cols-3">
           {PLANS.map((p) => (
             <div
@@ -386,7 +382,7 @@ function Pricing() {
                 {p.period && <span className="text-sm text-muted-foreground">{p.period}</span>}
               </p>
               <Button asChild className="mt-7 w-full" size="lg" variant={p.highlight ? "accent" : "outline"}>
-                <a href={p.cta.href === "mailto:" ? `mailto:${site.contactEmail}?subject=NudgeAudit%20Pro` : p.cta.href}>{p.cta.label}</a>
+                <a href={p.cta.href === "mailto:" ? `mailto:${site.contactEmail}?subject=${encodeURIComponent(p.cta.subject)}` : p.cta.href}>{p.cta.label}</a>
               </Button>
               <ul className="mt-7 flex-1 space-y-3 border-t border-border pt-7 text-sm text-ink-2">
                 {p.features.map((f) => (
@@ -399,7 +395,7 @@ function Pricing() {
             </div>
           ))}
         </div>
-        <p className="mt-8 text-center text-[15px] text-ink">Prices exclude 18% GST. Paid audits open on 22 December 2026 and are delivered within 48 hours.</p>
+        <p className="mt-8 text-center text-[15px] text-ink">Prices exclude 18% GST. Paid audits open on 22 December 2026. Book by email and pay by bank transfer or UPI; online payment is coming soon. Reports are delivered within 48 hours.</p>
       </div>
     </section>
   );
@@ -471,8 +467,8 @@ function Partners() {
         <SectionHead
           dark
           eyebrow="For lawyers, CAs and agencies"
-          title="Your clients are asking what to do by 1 January. Give them a report with your name on it."
-          intro="You advise; we crawl. Order white-label audits, add your own advice, and set your own price."
+          title="Your clients are asking what to do by 1 January. Give them an audit they can act on."
+          intro="You advise; we crawl. Order audits for your clients in packs, add your own advice, and set your own price."
         />
         <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 backdrop-blur">
           <p className="flex items-baseline gap-2">
@@ -481,7 +477,7 @@ function Partners() {
           </p>
           <p className="mt-2 text-sm text-white/75">In packs of 10</p>
           <ul className="mt-7 space-y-3 border-t border-white/10 pt-7 text-sm text-white/80">
-            {["Report and certificate under your firm's name", "Order and track audits from one dashboard", "Re-scan after your client's fixes", "You set the price your client pays"].map((f) => (
+            {["Evidence report and certificate for each client store", "All your client stores in one account", "Re-scan after your client's fixes", "You set the price your client pays"].map((f) => (
               <li key={f} className="flex gap-2.5">
                 <Check className="mt-0.5 size-4 shrink-0 text-accent-bright" />
                 {f}
@@ -517,7 +513,7 @@ function Faq() {
       "Some patterns, such as SaaS billing traps or cancellation flows, live behind a login, so a scan from outside can't see them. We say so in the report rather than marking them as passed. The paid audit covers more of these with your help.",
     ],
     ["How accurate is the scan?", "The free scan flags likely issues automatically and marks uncertain ones as “review”. In a paid audit, a person checks every finding against the live site before the report goes out."],
-    ["What do you do with my email?", <>We use it to send your report and, only if you tick the box, occasional updates about the rules. See our <Link className="text-accent underline underline-offset-2" href="/privacy">privacy notice</Link>.</>],
+    ["What do you do with my email?", <>We use it to unlock and send your full results and, only if you tick the box, occasional updates about the rules. See our <Link className="text-accent underline underline-offset-2" href="/privacy">privacy notice</Link>.</>],
   ];
   return (
     <section id="faq" className="scroll-mt-24 border-b border-border py-24 md:py-32">

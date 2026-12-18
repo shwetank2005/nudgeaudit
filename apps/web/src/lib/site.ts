@@ -25,13 +25,13 @@ export type PatternInfo = { name: string; description: string; publicScan: "yes"
 /** The 13 patterns in Annexure 1 of the CCPA Guidelines for Prevention and Regulation of Dark Patterns, 2023. */
 export const PATTERNS: PatternInfo[] = [
   { name: "False urgency", description: "Countdown timers that reset, “23 people viewing”, “only 2 left” claims that are not true.", publicScan: "yes" },
-  { name: "Basket sneaking", description: "Insurance, donations, paid add-ons or a subscription added instead of a one-time purchase, without the buyer choosing them.", publicScan: "yes" },
+  { name: "Basket sneaking", description: "Insurance, donations, paid add-ons or a subscription added instead of a one-time purchase, without the buyer choosing them.", publicScan: "paid", note: "Checked in the cart, in the paid audit" },
   { name: "Confirm shaming", description: "Decline buttons such as “No thanks, I like paying full price”.", publicScan: "yes" },
   { name: "Forced action", description: "Making visitors sign up, share a phone number or download an app before they can browse, see prices or buy.", publicScan: "yes" },
   { name: "Subscription trap", description: "Cancellation that is hard or hidden, or card details demanded for a free trial.", publicScan: "paid", note: "Cancellation sits behind a login; checked in the paid audit with your help" },
   { name: "Interface interference", description: "Pop-ups with tiny or missing close buttons, faint “No” options and pre-ticked consent boxes.", publicScan: "partial", note: "Faint “No” buttons are checked in the paid audit" },
   { name: "Bait and switch", description: "Advertising one product or price and delivering another.", publicScan: "paid", note: "Checked in the paid audit" },
-  { name: "Drip pricing", description: "Platform, convenience or handling fees that appear only in the cart.", publicScan: "partial", note: "Fees added at checkout or payment are not tested" },
+  { name: "Drip pricing", description: "Platform, convenience or handling fees that appear only in the cart.", publicScan: "paid", note: "Cart fees checked in the paid audit; fees added at checkout are not tested" },
   { name: "Disguised advertisement", description: "Sponsored content made to look like organic listings or reviews.", publicScan: "yes" },
   { name: "Nagging", description: "Pop-ups that come back after being closed, and notification or app-download prompts on arrival.", publicScan: "yes" },
   { name: "Trick question", description: "Double negatives and confusing wording on consent boxes.", publicScan: "yes" },
@@ -52,8 +52,8 @@ export const PLANS = [
     price: "₹0",
     period: "",
     audience: "Every store",
-    features: ["Home and product page, desktop", "Score out of 100", "Top three findings with screenshots", "Full list by email"],
-    cta: { label: process.env.NEXT_PUBLIC_FREE_SCAN === "off" ? "Get early access" : "Scan your store", href: "/#scan" },
+    features: ["Home and product page, desktop", "Score out of 100", "Top three findings with screenshots", "Full list after you enter your email"],
+    cta: { label: process.env.NEXT_PUBLIC_FREE_SCAN === "off" ? "Get early access" : "Scan your store", href: "/#scan", subject: "" },
   },
   {
     name: "Self-audit",
@@ -61,7 +61,7 @@ export const PLANS = [
     period: "a year + GST",
     audience: "D2C brands under ₹5 crore revenue",
     features: ["One site, desktop and mobile", "Full walk up to the cart, never pays", "Evidence PDF mapped to all 13 patterns", "Certificate PDF and storefront badge", "One re-scan after your fixes"],
-    cta: { label: process.env.NEXT_PUBLIC_FREE_SCAN === "off" ? "Get early access" : "Start with a free scan", href: "/#scan" },
+    cta: { label: "Book your audit", href: "mailto:", subject: "Book a NudgeAudit self-audit" },
     highlight: true,
   },
   {
@@ -69,7 +69,7 @@ export const PLANS = [
     price: "₹14,999",
     period: "a year + GST",
     audience: "Funded brands and multi-brand houses",
-    features: ["Up to three domains", "Automatic re-scan every 3 months", "30-day price-history tracking", "Priority fix verification"],
-    cta: { label: "Talk to us", href: "mailto:" },
+    features: ["Up to three domains", "Everything in Self-audit, for each domain", "Automatic re-scan every 3 months", "Priority fix verification"],
+    cta: { label: "Talk to us", href: "mailto:", subject: "NudgeAudit Pro" },
   },
 ];
