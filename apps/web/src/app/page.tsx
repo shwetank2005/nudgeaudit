@@ -113,20 +113,26 @@ function HowItWorks() {
           title={<>A checklist records what you believe. <span className="text-muted-foreground">We record what a shopper sees.</span></>}
         />
         <Reveal className="mt-14 grid gap-4 md:grid-cols-6">
-          <Bento className="md:col-span-4" icon={ScanSearch} step="01" title="We visit like a shopper" body="Home, collection, product and cart pages, on desktop and an iPhone-sized screen. One item goes into the cart, and the bot stops before payment.">
-            <div className="mt-6 flex flex-wrap gap-2">
-              {["/", "/collections/all", "/products/…", "/cart", "checkout ✕"].map((p) => (
-                <span
-                  key={p}
-                  className={cn(
-                    "rounded-md border px-2.5 py-1 font-mono text-xs",
-                    p.includes("✕") ? "border-dashed border-border-strong text-muted-foreground line-through" : "border-border bg-muted text-ink-2",
-                  )}
-                >
-                  {p}
-                </span>
+          <Bento
+            className="md:col-span-4"
+            icon={ScanSearch}
+            step="01"
+            title="We visit like a shopper"
+            body="We open your store on a laptop and on a phone screen, add one item to the cart, and stop there. Checkout and payment are never opened, and no order is ever placed."
+          >
+            <ol className="mt-6 flex flex-wrap items-center gap-x-2 gap-y-2.5 text-[15px] font-medium">
+              {["Home page", "Collection", "Product page", "Cart, 1 item"].map((p, i) => (
+                <li key={p} className="flex items-center gap-2">
+                  {i > 0 && <ArrowRight className="size-4 text-muted-foreground" aria-hidden />}
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-accent/25 bg-accent-soft px-3 py-1.5 text-ink">
+                    <Check className="size-4 text-accent" /> {p}
+                  </span>
+                </li>
               ))}
-            </div>
+            </ol>
+            <p className="mt-3 inline-flex items-center gap-2 rounded-lg border border-dashed border-border-strong px-3 py-1.5 text-[15px] font-medium text-muted-foreground">
+              <X className="size-4 shrink-0" /> Stops at the cart. Checkout and payment are never opened.
+            </p>
           </Bento>
           <Bento className="md:col-span-2" icon={Timer} step="02" title="Timers are watched" body="We reload as a fresh visitor. A countdown that restarts is flagged as false urgency." />
           <Bento className="md:col-span-2" icon={Camera} step="03" title="Evidence, not opinions" body="Each finding is a dated, marked-up screenshot you can show a lawyer or marketplace." />
@@ -378,7 +384,7 @@ function Trust() {
   const cards = [
     { icon: Building2, title: "A registered Indian business", body: "NudgeAudit is a brand of Intellipath, based in Bengaluru." },
     { icon: ReceiptText, title: "Proper GST invoices", body: "Every paid audit comes with a GST tax invoice, so you can claim input tax credit." },
-    { icon: ShieldCheck, title: "A bot that can't buy", body: "It reads public pages and stops before payment. It is blocked in code from opening checkout or payment pages." },
+    { icon: ShieldCheck, title: "A bot that can't buy", body: "It reads public pages and stops at the cart. It is blocked in code from opening checkout or payment pages." },
     { icon: KeyRound, title: "Test logins kept locked", body: "If you share a test login for the paid audit, it is encrypted, every use is logged, and it is deleted when we deliver." },
   ];
   const timeline = [
