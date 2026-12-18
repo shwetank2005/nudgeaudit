@@ -29,7 +29,7 @@ export const CATALOGUE: CheckInfo[] = [
     kind: "pattern",
     description: "Items, donations, insurance or fees added to the cart without the buyer choosing them.",
     fix: "Make every add-on opt-in. The cart should hold only what the buyer added.",
-    legal: "Guidelines, Annexure 1 item 2 (illustrations: pre-ticked paid add-ons; subscription added to a one-time purchase; automatic insurance). Carve-out: free samples and disclosed necessary fees such as delivery, gift wrap, taxes",
+    legal: "Guidelines, Annexure 1 item 2 (illustrations: pre-ticked paid add-ons; subscription added to a one-time purchase; automatic insurance). Carve-out: free samples and necessary fees disclosed at purchase, such as delivery, gift wrap, taxes. Also Rules 4(9): no pre-ticked purchase consent",
   },
   {
     id: "confirm_shaming",
@@ -54,7 +54,7 @@ export const CATALOGUE: CheckInfo[] = [
     description: "Cancellation that is hard, hidden or confusing, or payment details demanded for a free trial.",
     publicScanLimit: "Cancellation flows sit behind a login, so a public scan cannot test them. A subscription pre-selected instead of a one-time purchase is reported under basket sneaking.",
     fix: "Default to one-time purchase and show the cancellation route next to the subscribe option.",
-    legal: "Guidelines, Annexure 1 item 5 (hard or hidden cancellation; payment details for a free trial)",
+    legal: "Guidelines, Annexure 1 item 5 (hard or hidden cancellation; payment details for a free trial); related Rules 7(1)(c)",
   },
   {
     id: "interface_interference",
@@ -71,7 +71,7 @@ export const CATALOGUE: CheckInfo[] = [
     description: "Advertising one product or price and delivering another.",
     publicScanLimit: "Needs the ad or offer the buyer clicked and the final order, which a public crawl does not see.",
     fix: "Honour advertised prices and products, or state the conditions next to the offer.",
-    legal: "Guidelines, Annexure 1 item 7",
+    legal: "Guidelines, Annexure 1 item 7; related Rules 7(3) (ads must match the product)",
   },
   {
     id: "drip_pricing",
@@ -79,7 +79,7 @@ export const CATALOGUE: CheckInfo[] = [
     kind: "pattern",
     description: "Fees such as platform, convenience or handling charges that appear only in the cart or at checkout.",
     fix: "Show the full price, including any compulsory fee, on the product page.",
-    legal: "Guidelines, Annexure 1 item 8 (price revealed or raised after the first display)",
+    legal: "Guidelines, Annexure 1 item 8 (price elements not revealed upfront, or raised after checkout); related Rules 7(1)(e) (total price with breakup of compulsory charges)",
   },
   {
     id: "disguised_advertisement",
@@ -137,7 +137,7 @@ export const CATALOGUE: CheckInfo[] = [
     kind: "duty",
     description: "The site must name a grievance officer with contact details.",
     fix: "Add a grievance officer's name, email and phone to the footer or a linked page.",
-    legal: "Rules 4(4)-(5): grievance officer name, designation and contact displayed; 48 h acknowledgement",
+    legal: "Rules 4(2)(d), 4(4) and 4(5): grievance officer name, designation and contact displayed; 48 h acknowledgement",
   },
   {
     id: "country_of_origin",
@@ -145,7 +145,7 @@ export const CATALOGUE: CheckInfo[] = [
     kind: "duty",
     description: "Product pages must state the country of origin (and importer for imported goods).",
     fix: "Add \"Country of origin\" to every product page.",
-    legal: "Rules 7(1)(a) read with 6(5)(d), and 4(6) for imported goods (importer and full country of origin)",
+    legal: "Rules 4(6) for imported goods (importer, and full country of origin per the Legal Metrology (Packaged Commodities) Rules, 2011); 6(5)(d) for marketplace sellers",
   },
   {
     id: "entity_details",

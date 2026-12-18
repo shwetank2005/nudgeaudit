@@ -74,14 +74,6 @@ const LOGO = (dark: boolean, h: number) => `
   <text x="80" y="42" font-family="Inter, 'Helvetica Neue', Arial, sans-serif" font-size="30" font-weight="700" letter-spacing="-0.6" fill="${dark ? "#FFFFFF" : "#0B1F33"}">Nudge<tspan fill="${dark ? "#2EC4A6" : "#0E8F7E"}">Audit</tspan></text>
 </svg>`;
 
-const MARK = (size: number) => `
-<svg viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true">
-  <rect x="0" y="0" width="64" height="64" rx="14" fill="#0B1F33"/>
-  <circle cx="28" cy="28" r="15" fill="none" stroke="#2EC4A6" stroke-width="5"/>
-  <line x1="39" y1="39" x2="50" y2="50" stroke="#2EC4A6" stroke-width="6" stroke-linecap="round"/>
-  <path d="M21 28.5 L26 33.5 L35.5 23" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>`;
-
 const CSS = `
 @page { size: A4; margin: 0; }
 :root { --ink:#0B1F33; --ink-2:#33475B; --muted:#5B6B78; --line:#D5DDE3; --soft:#F3F6F8; --teal:#0E8F7E; --teal-2:#2EC4A6; --teal-soft:#E3F5F1; --amber:#B45309; --amber-soft:#FEF3E2; --red:#B42318; --red-soft:#FDECEA; }
@@ -160,7 +152,7 @@ function head(r: ScanResult, id: string, dark = false) {
   return `<div class="head">${LOGO(dark, dark ? 34 : 26)}<div class="meta">${dark ? `Report ${id}<br>Confidential to the store owner` : `${esc(r.host)} · ${istDate(r.finishedAt)}`}</div></div>`;
 }
 function foot(n: number, total: number) {
-  return `<div class="foot"><span>NudgeAudit</span><span>Self-audit aid, not legal advice or a certification.</span><span>${n} / ${total}</span></div>`;
+  return `<div class="foot"><span>NudgeAudit</span><span>Self-audit aid. Not legal advice. Not a government certification.</span><span>${n} / ${total}</span></div>`;
 }
 
 /**
@@ -437,7 +429,7 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
   <table><thead><tr><th>Page</th><th>Device</th><th>Address</th><th>Result</th></tr></thead><tbody>
     ${r.pages.map((p) => `<tr><td>${PAGE_LABEL[p.kind]}</td><td>${p.viewport}</td><td style="overflow-wrap:anywhere">${esc(p.url.slice(0, 80))}</td><td>${p.ok ? "Loaded" : esc(p.skippedByRobots ? "Skipped (robots.txt)" : (p.error ?? "Failed").slice(0, 40))}</td></tr>`).join("")}
   </tbody></table>
-  <p class="muted section-gap" style="font-size:8.5pt">This report helps the store carry out its own self-audit. It is not legal advice, and NudgeAudit does not certify compliance. Mapping of checks to the rules: see the Rule line on each finding.</p>
+  <p class="muted section-gap" style="font-size:8.5pt">This report helps the store carry out its own self-audit. It is not legal advice, and NudgeAudit does not certify compliance. NudgeAudit is a private service, not affiliated with, approved or endorsed by the Central Consumer Protection Authority, the Department of Consumer Affairs or any government body. Mapping of checks to the rules: see the Rule line on each finding.</p>
   ${foot(total, total)}
 </section>`;
 
@@ -463,12 +455,11 @@ export function renderCertificateHtml(r: ScanResult, o: ReportOptions = {}): str
       ? `No “fix now” findings. ${r.counts.review} ${r.counts.review === 1 ? "check has" : "checks have"} items for the store to review.`
       : "No open findings on the pages tested.";
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Self-audit statement ${id} · ${esc(r.host)}</title><style>${CSS}
-.cert { border: 1.5px solid var(--ink); border-radius: 5mm; padding: 12mm; position: relative; margin-top: 6mm; }
-.cert .seal { position: absolute; top: 12mm; right: 12mm; }
-.cert dl { display: grid; grid-template-columns: 44mm 1fr; gap: 3mm 6mm; font-size: 10pt; margin: 8mm 0 0; }
+.cert { border: 1px solid var(--line); border-radius: 5mm; padding: 9mm 10mm; position: relative; margin-top: 6mm; }
+.cert dl { display: grid; grid-template-columns: 44mm 1fr; gap: 2.2mm 6mm; font-size: 10pt; margin: 6mm 0 0; }
 .cert dt { color: var(--muted); }
 .cert dd { margin: 0; }
-.sign { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; margin-top: 14mm; font-size: 9pt; color: var(--muted); }
+.sign { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; margin-top: 8mm; font-size: 9pt; color: var(--muted); }
 .sign div { border-top: 1px solid var(--ink); padding-top: 2mm; }
 .wm { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .wm span { transform: rotate(-28deg); font-size: 70pt; font-weight: 800; letter-spacing: .1em; color: rgba(180,83,9,.08); }
@@ -477,26 +468,26 @@ export function renderCertificateHtml(r: ScanResult, o: ReportOptions = {}): str
   ${draft ? '<div class="draft">DRAFT · NOT YET ISSUABLE</div><div class="wm"><span>DRAFT</span></div>' : ""}
   ${head(r, id)}
   <div class="eyebrow">Dark-pattern self-audit statement</div>
-  <h1 style="font-size:22pt">${esc(r.host)}</h1>
+  <h1 style="font-size:20pt">${esc(r.host)}</h1>
   <p class="muted" style="margin:0">Statement ${id}</p>
+  <p style="margin:3mm 0 0;font-size:9.5pt;font-weight:600">Self-declaration by the store. Not issued, approved or endorsed by any government authority.</p>
   <div class="cert">
-    <div class="seal">${MARK(56)}</div>
-    <p style="max-width:125mm;margin:0;font-size:10.5pt">${owner} has carried out a self-audit of ${esc(r.host)} for the dark patterns listed in Annexure 1 of the CCPA Guidelines for Prevention and Regulation of Dark Patterns, 2023, as required by the Consumer Protection (E-Commerce) Rules, 2020, as amended in 2026.</p>
+    <p style="max-width:125mm;margin:0;font-size:10.5pt">${owner} declares that it has carried out its own self-audit of ${esc(r.host)} for the dark patterns listed in Annexure 1 of the CCPA Guidelines for Prevention and Regulation of Dark Patterns, 2023, as Rule 4(15) of the Consumer Protection (E-Commerce) Rules, 2020 (as amended in 2026) requires. NudgeAudit supplied the evidence; it did not certify the result.</p>
     <dl>
       <dt>Audit date</dt><dd>${istDate(r.finishedAt)}</dd>
       <dt>Scope</dt><dd>Website ${esc(r.host)}: ${esc(scope.pages)} pages; ${scope.devices}. Checkout and payment not tested.</dd>
       <dt>Method</dt><dd>Automated shopper walk-through with screenshot evidence; 13 patterns plus 4 related duties. ${reviewer ? `Reviewed by ${esc(reviewer)}.` : "Not yet reviewed by a person."}${r.declaredBy ? ` Store questionnaire signed by ${esc(r.declaredBy)}.` : ""}</dd>
       <dt>Result</dt><dd>${esc(result)}</dd>
-      <dt>Verify</dt><dd>${esc(site.replace(/^https?:\/\//, ""))}/v/${id}</dd>
+      <dt>Verify</dt><dd>${esc(site.replace(/^https?:\/\//, ""))}/v/${id} (valid only for this website and date; check its current status here)</dd>
       <dt>Next audit due</dt><dd>${nextYear(r.finishedAt)}</dd>
     </dl>
     <div class="sign"><div>Signed for the store (name, designation)</div><div>Date</div></div>
   </div>
   <h3 class="section-gap">What this statement does and does not say</h3>
   <ul class="limits">
-    <li>It records a self-audit by the store, with evidence gathered by NudgeAudit on the date above, for the pages and devices listed.</li>
+    <li>It is the store's own declaration about its self-audit, with evidence gathered by NudgeAudit on the date above, for the pages and devices listed. The store is responsible for its accuracy.</li>
     <li>It does not cover mobile apps, marketplace listings, emails, ads, logged-in areas, or checkout and payment steps.</li>
-    <li>It is not legal advice, a government certification, or a guarantee of compliance. NudgeAudit is not affiliated with the Central Consumer Protection Authority.</li>
+    <li>It is not legal advice, a government certification, or a guarantee of compliance. NudgeAudit is a private service, not affiliated with, approved or endorsed by the CCPA or any government body.</li>
   </ul>
   ${foot(1, 1)}
 </section></body></html>`;
@@ -506,7 +497,7 @@ export function renderBadgeSvg(r: ScanResult): string {
   const date = istDate(r.finishedAt);
   const done = r.counts.fix === 0 && r.counts.not_checked === 0;
   const line2 = done ? `Completed ${date}` : `In progress · scanned ${date}`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 272 72" width="272" height="72" role="img" aria-label="Dark-pattern self-audit ${esc(line2)}. Verify with NudgeAudit.">
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 272 72" width="272" height="72" role="img" aria-label="Dark-pattern self-audit, self-declared by the store, ${esc(line2)}. Not a government certification. Verify with NudgeAudit.">
   <rect x="0.75" y="0.75" width="270.5" height="70.5" rx="14" fill="#FFFFFF" stroke="#D5DDE3" stroke-width="1.5"/>
   <g transform="translate(12 12) scale(0.75)">
     <rect x="0" y="0" width="64" height="64" rx="14" fill="#0B1F33"/>
@@ -517,7 +508,7 @@ export function renderBadgeSvg(r: ScanResult): string {
   <g font-family="Inter, 'Helvetica Neue', Arial, sans-serif">
     <text x="72" y="27" font-size="13.5" font-weight="700" fill="#0B1F33">Dark-pattern self-audit</text>
     <text x="72" y="44" font-size="11.5" font-weight="500" fill="${done ? "#0E8F7E" : "#B45309"}">${esc(line2)}</text>
-    <text x="72" y="59" font-size="10" fill="#5B6B78">Checked with NudgeAudit · Verify ›</text>
+    <text x="72" y="59" font-size="10" fill="#5B6B78">Self-declared by the store · Verify ›</text>
   </g>
 </svg>
 `;

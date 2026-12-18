@@ -51,8 +51,8 @@ export function SiteFooter() {
       <div className="border-t border-border">
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-6 text-xs leading-relaxed text-muted-foreground md:flex-row md:justify-between">
           <p className="max-w-3xl">
-            NudgeAudit is a self-audit aid. It is not legal advice, not a government certification and not affiliated with the Central Consumer
-            Protection Authority. You remain responsible for your self-audit and certificate.
+            NudgeAudit is a self-audit aid. It is not legal advice, not a government certification, and not affiliated with, approved or endorsed by the Central Consumer
+            Protection Authority or any government body. You remain responsible for your self-audit and certificate.
           </p>
           <p className="shrink-0">© 2026 NudgeAudit</p>
         </div>
