@@ -15,6 +15,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { isPublicHost, normalizeStoreUrl } from "./guard.js";
 import type { Mailer } from "./mailer.js";
 import type { Questionnaire } from "./manual.js";
+import { type AuditKind, migratePlans, Plans } from "./plans.js";
 import { decrypt, encrypt, hashToken, newToken, secretKey } from "./secrets.js";
 
 const LINK_TTL_MS = 15 * 60_000;
@@ -36,7 +37,7 @@ export interface StoreQuestionnaire extends Questionnaire {
 
 interface UserRow { id: string; email: string }
 interface StoreRow { id: string; user_id: string; host: string; business_name: string | null; verify_token: string; verified_at: string | null; verify_method: string | null; created_at: string }
-interface AuditRow { id: string; store_id: string; status: AuditStatus; created_at: string; questionnaire_json: string | null; questionnaire_at: string | null; test_login_enc: string | null; test_login_at: string | null; test_login_wiped_at: string | null; report_id: string | null; delivered_at: string | null }
+interface AuditRow { id: string; store_id: string; status: AuditStatus; created_at: string; questionnaire_json: string | null; questionnaire_at: string | null; test_login_enc: string | null; test_login_at: string | null; test_login_wiped_at: string | null; report_id: string | null; delivered_at: string | null; kind: AuditKind; purchase_id: string | null }
 
 export class AccountDb {
   readonly db: DatabaseSync;
@@ -57,6 +58,7 @@ export class AccountDb {
         report_id TEXT, delivered_at TEXT);
       CREATE TABLE IF NOT EXISTS audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, audit_id TEXT, event TEXT NOT NULL, at TEXT NOT NULL);
     `);
+    migratePlans(this);
   }
   private now = () => new Date().toISOString();
 
@@ -100,6 +102,25 @@ export class AccountDb {
     return row;
   }
 
+  userByEmail(email: string): UserRow | undefined {
+    return this.db.prepare("SELECT id, email FROM users WHERE email = ?").get(email.trim().toLowerCase()) as UserRow | undefined;
+  }
+
+  /** Admin: creates the account if it doesn't exist yet (for recording a payment before first sign-in). */
+  ensureUser(email: string): UserRow {
+    const e = email.trim().toLowerCase();
+    if (!EMAIL.test(e)) throw new Error("Not a valid email address");
+    const found = this.userByEmail(e);
+    if (found) return found;
+    const user = { id: randomUUID(), email: e };
+    this.db.prepare("INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)").run(user.id, user.email, this.now());
+    return user;
+  }
+
+  storeById(id: string): StoreRow | undefined {
+    return this.db.prepare("SELECT * FROM stores WHERE id = ?").get(id) as StoreRow | undefined;
+  }
+
   store(userId: string, id: string): StoreRow | undefined {
     return this.db.prepare("SELECT * FROM stores WHERE id = ? AND user_id = ?").get(id, userId) as StoreRow | undefined;
   }
@@ -112,10 +133,10 @@ export class AccountDb {
     this.db.prepare("UPDATE stores SET verified_at = ?, verify_method = ? WHERE id = ?").run(this.now(), method, id);
   }
 
-  createAudit(storeId: string): AuditRow {
+  createAudit(storeId: string, kind: AuditKind = "audit", purchaseId: string | null = null, status: AuditStatus = "questionnaire"): AuditRow {
     const id = randomUUID();
-    this.db.prepare("INSERT INTO audits (id, store_id, status, created_at) VALUES (?, ?, 'questionnaire', ?)").run(id, storeId, this.now());
-    this.log(id, "created");
+    this.db.prepare("INSERT INTO audits (id, store_id, status, created_at, kind, purchase_id) VALUES (?, ?, ?, ?, ?, ?)").run(id, storeId, status, this.now(), kind, purchaseId);
+    this.log(id, `created (${kind})`);
     return this.auditById(id)!;
   }
 
@@ -227,6 +248,7 @@ export interface AccountRouteOptions {
 
 export function registerAccountRoutes(app: FastifyInstance, o: AccountRouteOptions) {
   const { db } = o;
+  const plans = new Plans(db);
   const key = secretKey();
   const session = (req: FastifyRequest) => {
     const t = req.headers["x-session"];
@@ -239,6 +261,7 @@ export function registerAccountRoutes(app: FastifyInstance, o: AccountRouteOptio
   };
   const auditView = (a: ReturnType<AccountDb["auditById"]> & object) => ({
     id: a.id,
+    kind: a.kind,
     status: a.status,
     createdAt: a.created_at,
     questionnaire: a.questionnaire_json ? JSON.parse(a.questionnaire_json) : null,
@@ -294,6 +317,8 @@ export function registerAccountRoutes(app: FastifyInstance, o: AccountRouteOptio
     return {
       email: user.email,
       testLoginsEnabled: !!key,
+      plans: plans.summary(user.id),
+      storeLimit: plans.storeLimit(user.id),
       stores: db.stores(user.id).map((s) => ({
         id: s.id,
         host: s.host,
@@ -301,6 +326,7 @@ export function registerAccountRoutes(app: FastifyInstance, o: AccountRouteOptio
         verified: !!s.verified_at,
         verifyMethod: s.verify_method,
         verifyToken: s.verified_at ? null : s.verify_token,
+        coverage: plans.storeCoverage(s.id),
         audits: db.audits(s.id).map(auditView),
       })),
     };
@@ -316,7 +342,11 @@ export function registerAccountRoutes(app: FastifyInstance, o: AccountRouteOptio
       return reply.code(400).send({ error: e instanceof Error ? e.message : "Invalid address" });
     }
     const name = String(req.body?.businessName ?? "").trim().slice(0, 160) || null;
-    if (db.stores(user.id).length >= 10) return reply.code(400).send({ error: "Up to 10 stores per account. Write to us for more." });
+    const mine = db.stores(user.id);
+    if (!mine.some((x) => x.host === host)) {
+      const refused = plans.canAddStore(user.id, mine.length);
+      if (refused) return reply.code(402).send({ error: refused });
+    }
     const s = db.addStore(user.id, host, name);
     if (!s.verified_at && emailMatchesHost(user.email, host)) db.markVerified(s.id, "email_domain");
     return { id: s.id };
@@ -352,7 +382,9 @@ export function registerAccountRoutes(app: FastifyInstance, o: AccountRouteOptio
     if (!s.verified_at) return reply.code(400).send({ error: "Confirm you own this store first." });
     const open = db.audits(s.id).find((a) => a.status !== "delivered");
     if (open) return { id: open.id };
-    return { id: db.createAudit(s.id).id };
+    const allowed = plans.startAudit(user.id, s);
+    if (!allowed.ok) return reply.code(402).send({ error: allowed.error });
+    return { id: db.createAudit(s.id, allowed.kind, allowed.purchaseId).id };
   });
 
   app.put<{ Params: { id: string } }>("/api/account/audits/:id/questionnaire", async (req, reply) => {
@@ -430,6 +462,8 @@ export async function deliverAudit(db: AccountDb, dataDir: string, auditId: stri
   const out = join(dataDir, "audits", auditId);
   await mkdir(out, { recursive: true });
   for (const f of AUDIT_FILES) await copyFile(join(scanDir, f), join(out, f));
+  // Kept (not downloadable) so the next automatic re-scan can say what changed.
+  if (existsSync(join(scanDir, "result.json"))) await copyFile(join(scanDir, "result.json"), join(out, "result.json"));
   db.markDelivered(auditId, reportId);
   db.wipeTestLogin(auditId);
 }

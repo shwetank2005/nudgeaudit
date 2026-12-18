@@ -6,7 +6,10 @@ import { chromium } from "playwright";
 import { readStoreList, runBatch, storeDirName, writeReports } from "./batch.js";
 import { CHECK_BY_ID } from "./catalogue.js";
 import { AccountDb, deliverAudit, readTestLogin } from "./accounts.js";
+import { createMailer } from "./mailer.js";
 import { applyManualChecks, type ManualInput } from "./manual.js";
+import { type PlanId, PLANS, Plans } from "./plans.js";
+import { runQuarterly } from "./quarterly.js";
 import { type InvoiceInput, invoiceTotals, writeInvoicePdf } from "./invoice.js";
 import { reportId } from "./report.js";
 import { writeAuditFiles } from "./report.js";
@@ -204,6 +207,86 @@ admin
     const r = JSON.parse(await readFile(join(resolve(dir), "result.json"), "utf8")) as ScanResult;
     await deliverAudit(db, resolve(process.env.DATA_DIR ?? "data"), id, resolve(dir), reportId(r));
     console.log(`Delivered ${id}; test login wiped.`);
+  });
+
+admin
+  .command("grant")
+  .argument("<email>", "the store owner's sign-in email")
+  .argument("<plan>", "self_audit, pro or partner")
+  .requiredOption("--ref <paymentRef>", "payment reference (Razorpay id, UTR or invoice number)")
+  .option("--credits <n>", "partner packs: number of audits", "10")
+  .description("record a payment: the account can start audits within the plan's limits for a year")
+  .action((email: string, plan: string, o: { ref: string; credits: string }) => {
+    if (!(plan in PLANS)) throw new Error(`Plan must be one of: ${Object.keys(PLANS).join(", ")}`);
+    const db = accountDb();
+    const user = db.ensureUser(email);
+    const p = new Plans(db).grant(user.id, plan as PlanId, { paymentRef: o.ref, credits: Number(o.credits) });
+    console.log(`Recorded ${PLANS[p.plan].name} for ${user.email}: ${p.store_slots} store slot(s), ${p.rescans_per_store} re-scan(s) per store, until ${p.ends_at.slice(0, 10)}. Purchase ${p.id}`);
+  });
+
+admin
+  .command("plans")
+  .argument("<email>")
+  .description("show an account's plans, locked stores, usage and history")
+  .action((email: string) => {
+    const db = accountDb();
+    const user = db.userByEmail(email);
+    if (!user) throw new Error("No account with that email.");
+    const plans = new Plans(db);
+    for (const p of plans.allPurchases(user.id)) {
+      const active = plans.activePurchases(user.id).some((x) => x.id === p.id);
+      console.log(`\n${PLANS[p.plan].name}  ${active ? "ACTIVE" : p.cancelled_at ? "cancelled" : "ended"}  ${p.starts_at.slice(0, 10)} to ${p.ends_at.slice(0, 10)}  ref ${p.payment_ref ?? "-"}  (${p.id})`);
+      const locks = plans.locks(p.id);
+      console.log(`  stores ${locks.length} of ${p.store_slots}`);
+      for (const l of locks) console.log(`  - ${l.host}  locked ${l.locked_at.slice(0, 10)}  re-scans left ${plans.rescansLeft(l.store_id, p)}  (store ${l.store_id})`);
+    }
+    console.log("\nHistory:");
+    for (const h of plans.history(user.id)) console.log(`  ${h.at.slice(0, 16).replace("T", " ")}  ${h.event}`);
+  });
+
+admin
+  .command("release")
+  .argument("<storeId>")
+  .requiredOption("--reason <text>", "why (logged), e.g. 'domain moved to brand.com'")
+  .description("free a store's slot so another store can use it (logged)")
+  .action((storeId: string, o: { reason: string }) => {
+    new Plans(accountDb()).release(storeId, o.reason);
+    console.log("Released.");
+  });
+
+admin
+  .command("cancel")
+  .argument("<purchaseId>")
+  .requiredOption("--reason <text>", "why (logged), e.g. 'refunded'")
+  .description("end a plan early, for example after a refund")
+  .action((id: string, o: { reason: string }) => {
+    new Plans(accountDb()).cancel(id, o.reason);
+    console.log("Cancelled.");
+  });
+
+admin
+  .command("quarterly")
+  .option("--dry-run", "only list the stores that are due")
+  .description("run the automatic 3-monthly re-scans that are due (run daily from cron)")
+  .action(async (o: { dryRun?: boolean }) => {
+    const db = accountDb();
+    const browser = o.dryRun ? null : await chromium.launch();
+    try {
+      const summary = await runQuarterly({
+        db,
+        plans: new Plans(db),
+        dataDir: resolve(process.env.DATA_DIR ?? "data"),
+        browser: browser!,
+        mailer: createMailer((m) => console.error(m)),
+        siteUrl: process.env.SITE_URL ?? "https://nudgeaudit.in",
+        botInfoUrl: BOT_INFO_URL,
+        log: (m) => console.error(m),
+        dryRun: o.dryRun,
+      });
+      for (const s of summary) console.log(`${s.host}: ${s.result}`);
+    } finally {
+      await browser?.close();
+    }
   });
 
 program.parseAsync().catch((e) => {

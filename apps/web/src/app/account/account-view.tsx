@@ -18,6 +18,7 @@ type Questionnaire = {
 };
 type Audit = {
   id: string;
+  kind?: "audit" | "rescan" | "quarterly";
   status: "questionnaire" | "in_review" | "delivered";
   createdAt: string;
   questionnaire: Questionnaire | null;
@@ -26,8 +27,19 @@ type Audit = {
   deliveredAt: string | null;
   files: string[];
 };
-type StoreInfo = { id: string; host: string; businessName: string | null; verified: boolean; verifyMethod: string | null; verifyToken: string | null; audits: Audit[] };
-type Me = { email: string; testLoginsEnabled: boolean; stores: StoreInfo[] };
+type Coverage = { plan: string; name: string; endsAt: string; rescansLeft: number; quarterly: boolean } | null;
+type StoreInfo = {
+  id: string;
+  host: string;
+  businessName: string | null;
+  verified: boolean;
+  verifyMethod: string | null;
+  verifyToken: string | null;
+  audits: Audit[];
+  coverage?: Coverage;
+};
+type PlanSummary = { id: string; plan: string; name: string; startsAt: string; endsAt: string; storeSlots: number; storesUsed: number; rescansPerStore: number; quarterly: boolean };
+type Me = { email: string; testLoginsEnabled: boolean; stores: StoreInfo[]; plans?: PlanSummary[]; storeLimit?: number };
 
 const date = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
@@ -77,10 +89,46 @@ export function AccountView() {
         </Button>
       </div>
 
+      <PlansPanel plans={me.plans ?? []} />
+
       {me.stores.map((s) => (
         <StoreCard key={s.id} store={s} testLoginsEnabled={me.testLoginsEnabled} onChange={load} />
       ))}
       <AddStore first={me.stores.length === 0} onAdded={load} />
+    </div>
+  );
+}
+
+function PlansPanel({ plans }: { plans: PlanSummary[] }) {
+  if (plans.length === 0)
+    return (
+      <Panel className="bg-muted/40">
+        <p className="font-semibold">No plan yet</p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          You can add your store and confirm you own it now. The paid audit starts once your plan is active. Questions? Write to {site.contactEmail}.
+        </p>
+      </Panel>
+    );
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      {plans.map((p) => (
+        <Panel key={p.id} className="p-5 md:p-6">
+          <p className="font-mono text-xs uppercase tracking-[0.14em] text-accent">Your plan</p>
+          <p className="mt-1 text-lg font-semibold">{p.name}</p>
+          <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+            <dt className="text-muted-foreground">{p.plan === "partner" ? "Audit credits used" : "Stores used"}</dt>
+            <dd className="font-medium">
+              {p.storesUsed} of {p.storeSlots}
+            </dd>
+            <dt className="text-muted-foreground">Re-scans per store</dt>
+            <dd className="font-medium">{p.rescansPerStore}</dd>
+            <dt className="text-muted-foreground">Automatic re-scan</dt>
+            <dd className="font-medium">{p.quarterly ? "Every 3 months" : "Not included"}</dd>
+            <dt className="text-muted-foreground">Valid until</dt>
+            <dd className="font-medium">{date(p.endsAt)}</dd>
+          </dl>
+        </Panel>
+      ))}
     </div>
   );
 }
@@ -132,6 +180,8 @@ function StoreCard({ store, testLoginsEnabled, onChange }: { store: StoreInfo; t
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const audit = store.audits[0];
+  const cov = store.coverage;
+  const canRescan = audit?.status === "delivered" && !!cov && cov.rescansLeft > 0;
   return (
     <Panel>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -199,7 +249,33 @@ function StoreCard({ store, testLoginsEnabled, onChange }: { store: StoreInfo; t
         </div>
       )}
 
+      {cov && (
+        <p className="mt-4 text-sm text-muted-foreground">
+          Covered by {cov.name} until {date(cov.endsAt)} · {cov.rescansLeft} re-scan{cov.rescansLeft === 1 ? "" : "s"} left
+          {cov.quarterly ? " · automatic re-scan every 3 months" : ""}
+        </p>
+      )}
+
       {audit && <AuditSteps audit={audit} host={store.host} testLoginsEnabled={testLoginsEnabled} onChange={onChange} />}
+
+      {canRescan && (
+        <div className="mt-6">
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              const r = await api(`stores/${store.id}/audits`, "POST", {});
+              setBusy(false);
+              if (!r.ok) return setError(r.error);
+              onChange();
+            }}
+          >
+            {busy && <Loader2 className="animate-spin" />} Re-scan after your fixes
+          </Button>
+          <ErrorText error={error} />
+        </div>
+      )}
     </Panel>
   );
 }

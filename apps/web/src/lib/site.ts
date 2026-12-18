@@ -67,7 +67,7 @@ export const PLANS = [
     price: "₹14,999",
     period: "a year + GST",
     audience: "Funded brands and multi-brand houses",
-    features: ["Up to three domains", "Quarterly re-scans", "30-day price-history tracking", "Priority fix verification"],
+    features: ["Up to three domains", "Automatic re-scan every 3 months", "30-day price-history tracking", "Priority fix verification"],
     cta: { label: "Talk to us", href: "mailto:" },
   },
 ];
