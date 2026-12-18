@@ -50,6 +50,10 @@ async function forward(req: NextRequest, ctx: Ctx, method: "GET" | "POST" | "PUT
     if (v) out.set(h, v);
   }
   const response = new NextResponse(res.body, { status: res.status, headers: out });
+  // Keep the header's "Your account" flag in step with a working session (covers sessions made before the flag existed).
+  if (parts[0] === "me" && res.ok && !req.cookies.get(SIGNED_IN_COOKIE)) {
+    response.cookies.set(SIGNED_IN_COOKIE, "1", { secure: req.headers.get("x-forwarded-proto") === "https" || site.url.startsWith("https:"), sameSite: "lax", path: "/", maxAge: 30 * 24 * 3600 });
+  }
   if (parts[0] === "logout" || res.status === 401) {
     response.cookies.delete(SESSION_COOKIE);
     response.cookies.delete(SIGNED_IN_COOKIE);
