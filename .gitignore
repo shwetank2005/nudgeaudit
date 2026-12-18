@@ -11,3 +11,5 @@ results/
 *.log
 .DS_Store
 .scratch/
+.resend-key
+*.key
