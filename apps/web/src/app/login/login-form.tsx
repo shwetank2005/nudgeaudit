@@ -1,8 +1,8 @@
 "use client";
 
 import { ArrowRight, Loader2, Mail } from "lucide-react";
-import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
 import { Mark } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,11 @@ const ERRORS: Record<string, string> = {
 };
 
 export function LoginForm() {
+  const router = useRouter();
+  // Already signed in: go straight to the account. If the session has expired there, it clears the flag and comes back.
+  useEffect(() => {
+    if (/(?:^|;\s*)na_signed_in=1/.test(document.cookie)) router.replace("/account");
+  }, [router]);
   const params = useSearchParams();
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
