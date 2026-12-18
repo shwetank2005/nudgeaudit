@@ -125,7 +125,8 @@ class StoreScan {
     // so we cannot tell whether it restarts. Same treatment: no score until a retry.
     if (!error && this.opts.mode === "full") {
       const missed = [...this.timerFirstSeen.keys()].find(
-        (k) => !this.pages.some((p) => p.viewport === "mobile" && p.kind === k && p.ok) && this.pages.some((p) => p.viewport === "mobile" && p.kind === k && !p.ok && !p.skippedByRobots),
+        // Failed, or never reached because an earlier mobile page failed. Only robots.txt is a fair reason to skip it.
+        (k) => !this.pages.some((p) => p.viewport === "mobile" && p.kind === k && (p.ok || p.skippedByRobots)),
       );
       if (missed) error = `Incomplete scan: a countdown on the ${missed} page could not be re-checked because the repeat visit failed. No score is given; try again later.`;
     }

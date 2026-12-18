@@ -4,6 +4,10 @@
  */
 import { type NextRequest, NextResponse } from "next/server";
 import { clientIp, SCANNER_API_KEY, SCANNER_URL, SESSION_COOKIE } from "@/lib/scanner";
+import { site } from "@/lib/site";
+
+// Behind Caddy the app listens on 127.0.0.1:3000, so its own idea of its host is not the public one.
+const ALLOWED_HOSTS = new Set([new URL(site.url).host, `www.${new URL(site.url).host}`]);
 
 type Ctx = { params: Promise<{ path?: string[] }> };
 
@@ -15,7 +19,13 @@ async function forward(req: NextRequest, ctx: Ctx, method: "GET" | "POST" | "PUT
   // Cross-site requests can't change anything: the browser always sends Origin on these methods.
   if (method !== "GET") {
     const origin = req.headers.get("origin");
-    if (!origin || new URL(origin).host !== req.nextUrl.host) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+    let host = "";
+    try {
+      host = origin ? new URL(origin).host : "";
+    } catch {
+      /* malformed Origin */
+    }
+    if (!host || !(ALLOWED_HOSTS.has(host) || host === req.nextUrl.host)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
   const headers: Record<string, string> = { "x-api-key": SCANNER_API_KEY };
   const session = req.cookies.get(SESSION_COOKIE)?.value;
