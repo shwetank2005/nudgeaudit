@@ -11,12 +11,12 @@
  * Nothing is granted for a payment whose amount or currency differs from the order we created.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { AccountDb } from "./accounts.js";
-import { DEFAULT_SAC, type InvoiceInput, SELLER } from "./invoice.js";
-import type { Mailer } from "./mailer.js";
+import { DEFAULT_SAC, type InvoiceInput, SELLER, writeInvoicePdf } from "./invoice.js";
+import type { Mail, Mailer } from "./mailer.js";
 import { PLANS, type PlanId, Plans } from "./plans.js";
 
 /** Plans sold online, with their yearly price before GST in rupees. */
@@ -62,6 +62,36 @@ export interface Buyer {
   address: string;
   stateCode: string;
   gstin: string | null;
+}
+
+/** Calendar date in India (IST) for a timestamp: "2026-12-18T20:00:00Z" → "2026-12-19". */
+export function istDate(iso: string): string {
+  return new Date(Date.parse(iso) + 330 * 60_000).toISOString().slice(0, 10);
+}
+
+/** Indian financial year (April to March) of a date: "2026-12-19" → "26-27", "2027-03-31" → "26-27". */
+export function financialYear(date: string): string {
+  const [y, m] = date.split("-").map(Number) as [number, number];
+  const start = m >= 4 ? y : y - 1;
+  return `${String(start % 100).padStart(2, "0")}-${String((start + 1) % 100).padStart(2, "0")}`;
+}
+
+/** Invoice number: NA/26-27/0001 (13 characters; GST allows 16). */
+export const invoiceNumber = (fy: string, seq: number) => `NA/${fy}/${String(seq).padStart(4, "0")}`;
+
+/** Razorpay test-mode keys start with rzp_test_. Test payments get no GST invoice. */
+export const isTestKey = (keyId: string) => keyId.startsWith("rzp_test_");
+
+export interface InvoiceRow {
+  number: string;
+  fy: string;
+  seq: number;
+  order_id: string;
+  date: string;
+  json: string;
+  pdf_path: string | null;
+  sent_at: string | null;
+  created_at: string;
 }
 
 export interface PaymentRow {
@@ -121,6 +151,10 @@ export class Payments {
       order_id TEXT PRIMARY KEY, plan TEXT NOT NULL, amount INTEGER NOT NULL, currency TEXT NOT NULL, email TEXT NOT NULL,
       buyer_json TEXT NOT NULL, status TEXT NOT NULL, payment_id TEXT, purchase_id TEXT, confirmed_by TEXT,
       created_at TEXT NOT NULL, paid_at TEXT)`);
+    // One GST invoice per paid order, numbered without gaps within each financial year.
+    a.db.exec(`CREATE TABLE IF NOT EXISTS invoices (
+      number TEXT PRIMARY KEY, fy TEXT NOT NULL, seq INTEGER NOT NULL, order_id TEXT NOT NULL UNIQUE, date TEXT NOT NULL,
+      json TEXT NOT NULL, pdf_path TEXT, sent_at TEXT, created_at TEXT NOT NULL, UNIQUE (fy, seq))`);
   }
   get keyId() {
     return this.cfg.keyId;
@@ -213,17 +247,98 @@ export class Payments {
     return { result: "granted", row: this.payment(p.orderId)! };
   }
 
-  /** Draft GST invoice for a paid order; the number is filled in by hand before issuing. */
-  invoiceDraft(row: PaymentRow): InvoiceInput {
+  /** GST invoice details for a paid order, before it has a number. Dated the day it was paid, in IST. */
+  invoiceFor(row: PaymentRow): Omit<InvoiceInput, "number"> {
     const b = JSON.parse(row.buyer_json) as Buyer;
     return {
-      number: "NA/26-27/____",
-      date: (row.paid_at ?? row.created_at).slice(0, 10),
+      date: istDate(row.paid_at ?? row.created_at),
       buyer: { name: b.name, address: [b.address], state: GST_STATES[b.stateCode] ?? "", stateCode: b.stateCode, ...(b.gstin ? { gstin: b.gstin } : {}), email: b.email },
       lines: [{ description: `${SELLER.brand} ${PLANS[row.plan].name}, one year`, sac: DEFAULT_SAC, qty: 1, rate: ONLINE_PRICES[row.plan]! }],
       paymentRef: row.payment_id ?? undefined,
     };
   }
+
+  invoiceByOrder(orderId: string): InvoiceRow | undefined {
+    return this.a.db.prepare("SELECT * FROM invoices WHERE order_id = ?").get(orderId) as InvoiceRow | undefined;
+  }
+
+  invoices(): InvoiceRow[] {
+    return this.a.db.prepare("SELECT * FROM invoices ORDER BY fy DESC, seq DESC LIMIT 500").all() as unknown as InvoiceRow[];
+  }
+
+  /**
+   * Gives a paid order its invoice number: the next in its financial year. Calling it again for the same order
+   * returns the same number, so a retry never skips or reuses one.
+   */
+  assignInvoice(row: PaymentRow): InvoiceRow {
+    if (row.status !== "paid") throw new Error(`Order ${row.order_id} is not paid.`);
+    const found = this.invoiceByOrder(row.order_id);
+    if (found) return found;
+    const db = this.a.db;
+    const base = this.invoiceFor(row);
+    const fy = financialYear(base.date);
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const again = this.invoiceByOrder(row.order_id);
+      if (again) {
+        db.exec("ROLLBACK");
+        return again;
+      }
+      const { last } = db.prepare("SELECT COALESCE(MAX(seq), 0) AS last FROM invoices WHERE fy = ?").get(fy) as { last: number };
+      const seq = Number(last) + 1;
+      const number = invoiceNumber(fy, seq);
+      const inv: InvoiceInput = { number, ...base };
+      db.prepare("INSERT INTO invoices (number, fy, seq, order_id, date, json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
+        number,
+        fy,
+        seq,
+        row.order_id,
+        inv.date,
+        JSON.stringify(inv),
+        this.clock().toISOString(),
+      );
+      db.exec("COMMIT");
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
+    const inv = this.invoiceByOrder(row.order_id)!;
+    this.plans.log(null, `invoice ${inv.number} for order ${row.order_id}`);
+    return inv;
+  }
+
+  markInvoice(number: string, set: { pdfPath?: string; sent?: boolean }) {
+    if (set.pdfPath) this.a.db.prepare("UPDATE invoices SET pdf_path = ? WHERE number = ?").run(set.pdfPath, number);
+    if (set.sent) this.a.db.prepare("UPDATE invoices SET sent_at = ? WHERE number = ?").run(this.clock().toISOString(), number);
+  }
+}
+
+/** Writes an invoice PDF; the server passes one that reuses its Playwright browser. */
+export type RenderInvoicePdf = (inv: InvoiceInput, file: string) => Promise<void>;
+
+/** Numbers the invoice for a paid order (once) and writes its PDF to DATA_DIR/invoices. */
+export async function issueInvoice(payments: Payments, row: PaymentRow, dataDir: string, render: RenderInvoicePdf) {
+  const rec = payments.assignInvoice(row);
+  const inv = JSON.parse(rec.json) as InvoiceInput;
+  const dir = join(dataDir, "invoices");
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, `${rec.number.replace(/\//g, "-")}.pdf`);
+  await render(inv, file);
+  payments.markInvoice(rec.number, { pdfPath: file });
+  return { inv, file, pdf: readFileSync(file), filename: `NudgeAudit-invoice-${rec.number.replace(/\//g, "-")}.pdf` };
+}
+
+/** The email that carries a GST invoice to the buyer. */
+export function invoiceMail(inv: InvoiceInput, total: string, site: string) {
+  return {
+    subject: `GST invoice ${inv.number}: NudgeAudit`,
+    text: [
+      `Please find attached GST tax invoice ${inv.number} from ${SELLER.name} for ${total}.`,
+      "",
+      `Refunds and cancellation: ${site}/refund`,
+      "Questions? Reply to this email.",
+    ].join("\n"),
+  };
 }
 
 export interface PaymentRouteOptions {
@@ -237,6 +352,20 @@ export interface PaymentRouteOptions {
   config?: RazorpayConfig | null;
   http?: Fetch;
   alertEmail?: string;
+  /** With test keys, only these emails may buy (comma-separated RAZORPAY_TEST_BUYERS by default). */
+  testBuyers?: string;
+  /** Leave out to launch Playwright's Chromium for each invoice. */
+  renderPdf?: RenderInvoicePdf;
+}
+
+async function defaultRenderPdf(inv: InvoiceInput, file: string) {
+  const { chromium } = await import("playwright");
+  const browser = await chromium.launch({ args: ["--disable-dev-shm-usage", "--no-sandbox"] });
+  try {
+    await writeInvoicePdf(inv, file, browser);
+  } finally {
+    await browser.close();
+  }
 }
 
 const inr = (paise: number) => "₹" + (paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -245,10 +374,14 @@ export function registerPaymentRoutes(app: FastifyInstance, o: PaymentRouteOptio
   const cfg = o.config === undefined ? razorpayConfigFromEnv() : o.config;
   const site = o.siteUrl.replace(/\/$/, "");
   const alertTo = o.alertEmail ?? process.env.ALERT_EMAIL ?? "hello@nudgeaudit.in";
-  const mail = (to: string, subject: string, text: string) =>
+  const mail = (to: string, subject: string, text: string, attachments?: Mail["attachments"]): Promise<boolean> =>
     o.mailer
-      .send({ to, subject, text, html: `<pre style="font:14px/1.5 ui-sans-serif,system-ui,sans-serif;white-space:pre-wrap">${text.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!)}</pre>` })
-      .catch((e) => o.log(`payment mail failed: ${e instanceof Error ? e.message : e}`));
+      .send({ to, subject, text, html: textHtml(text), ...(attachments ? { attachments } : {}) })
+      .then(() => true)
+      .catch((e) => {
+        o.log(`payment mail failed: ${e instanceof Error ? e.message : e}`);
+        return false;
+      });
 
   app.get("/api/pay/config", async () => ({ enabled: !!cfg, plans: Object.fromEntries(Object.keys(ONLINE_PRICES).map((p) => [p, amountPaise(p as PlanId)])) }));
   if (!cfg) {
@@ -260,19 +393,30 @@ export function registerPaymentRoutes(app: FastifyInstance, o: PaymentRouteOptio
   }
   const payments = new Payments(o.db, new Plans(o.db), cfg, o.http ?? fetch);
 
-  const afterGrant = (row: PaymentRow) => {
+  const testMode = isTestKey(cfg.keyId);
+  const testBuyers = new Set(
+    (o.testBuyers ?? process.env.RAZORPAY_TEST_BUYERS ?? "")
+      .split(",")
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  const renderPdf = o.renderPdf ?? defaultRenderPdf;
+
+  // After a plan is granted: GST invoice (live keys only), the buyer's receipt with the invoice attached, and an alert.
+  const afterGrant = async (row: PaymentRow) => {
     const b = JSON.parse(row.buyer_json) as Buyer;
-    const draft = payments.invoiceDraft(row);
-    const dir = join(o.dataDir, "invoices");
-    let draftPath = "";
-    try {
-      mkdirSync(dir, { recursive: true });
-      draftPath = join(dir, `${row.order_id}.json`);
-      writeFileSync(draftPath, JSON.stringify(draft, null, 2));
-    } catch (e) {
-      o.log(`invoice draft not written: ${e instanceof Error ? e.message : e}`);
+    let invoice: Awaited<ReturnType<typeof issueInvoice>> | null = null;
+    let invoiceError = "";
+    if (!testMode) {
+      try {
+        invoice = await issueInvoice(payments, row, o.dataDir, renderPdf);
+      } catch (e) {
+        invoiceError = e instanceof Error ? e.message : String(e);
+        o.log(`invoice for ${row.order_id} not issued: ${invoiceError}`);
+      }
     }
-    void mail(
+    const attach = invoice ? [{ filename: invoice.filename, content: invoice.pdf }] : undefined;
+    const sent = await mail(
       row.email,
       `Payment received: NudgeAudit ${PLANS[row.plan].name}`,
       [
@@ -284,25 +428,43 @@ export function registerPaymentRoutes(app: FastifyInstance, o: PaymentRouteOptio
         "2. Add your store and prove you own it.",
         "3. Answer the short questionnaire. Your audit starts then, and we deliver within 48 hours.",
         "",
-        `Your GST tax invoice from ${SELLER.name} follows by email within one working day.`,
+        invoice
+          ? `Your GST tax invoice ${invoice.inv.number} from ${SELLER.name} is attached.`
+          : testMode
+            ? "This was a Razorpay test-mode payment, so no GST invoice is issued."
+            : `Your GST tax invoice from ${SELLER.name} follows by email within one working day.`,
         `Refunds and cancellation: ${site}/refund`,
         "Questions? Reply to this email.",
       ].join("\n"),
+      attach,
     );
-    void mail(
+    if (invoice && sent) payments.markInvoice(invoice.inv.number, { sent: true });
+    const invoiceLines = invoice
+      ? [`GST invoice ${invoice.inv.number} issued (attached)${sent ? " and emailed to the buyer" : ", but the buyer's email FAILED to send"}.`, `  PDF on the server: ${invoice.file}`]
+      : testMode
+        ? [
+            "Test-mode payment (rzp_test key): no GST invoice issued, no invoice number used.",
+            `  To remove the test plan: node dist/cli.js admin cancel ${row.purchase_id} --reason "Razorpay test payment"`,
+          ]
+        : [
+            `GST invoice NOT issued automatically: ${invoiceError}`,
+            `  Fix, then retry (same number is kept): node dist/cli.js admin invoice ${row.order_id}`,
+          ];
+    if (invoice && !sent) invoiceLines.push(`  Re-send: node dist/cli.js admin invoice ${row.order_id}`);
+    await mail(
       alertTo,
       `[NudgeAudit] Paid: ${PLANS[row.plan].name} by ${row.email}`,
       [
         `${inr(row.amount)} paid by ${row.email} (${b.name}${b.gstin ? `, GSTIN ${b.gstin}` : ""}).`,
         `Order ${row.order_id}, payment ${row.payment_id}, confirmed by ${row.confirmed_by}. Plan granted, purchase ${row.purchase_id}.`,
         "",
-        "Issue the GST invoice within one working day:",
-        draftPath ? `  fill in "number" in ${draftPath}, then run: npx tsx src/cli.ts invoice ${draftPath} -o invoice.pdf` : "  (invoice draft could not be written; see the server log)",
+        ...invoiceLines,
       ].join("\n"),
+      attach,
     );
   };
   const report = (r: ReturnType<Payments["fulfil"]>) => {
-    if (r.result === "granted") afterGrant(r.row);
+    if (r.result === "granted") void afterGrant(r.row).catch((e) => o.log(`after-payment steps failed for ${r.row.order_id}: ${e instanceof Error ? e.message : e}`));
     if (r.result === "mismatch" && r.row)
       void mail(alertTo, "[NudgeAudit] Payment amount mismatch", `Order ${r.row.order_id} (${r.row.email}): payment ${r.row.payment_id} does not match the order amount. Nothing was granted. Check the Razorpay dashboard.`);
   };
@@ -316,6 +478,8 @@ export function registerPaymentRoutes(app: FastifyInstance, o: PaymentRouteOptio
       if (req.body?.acceptTerms !== true) return reply.code(400).send({ error: "Please accept the terms and refund policy." });
       const buyer = parseBuyer(req.body ?? {});
       if (typeof buyer === "string") return reply.code(400).send({ error: buyer });
+      // Test keys accept public test cards, so a test payment must never give a real plan to anyone else.
+      if (testMode && !testBuyers.has(buyer.email)) return reply.code(403).send({ error: "Online payment isn't open yet. Please book by email." });
       try {
         const row = await payments.createOrder(plan, buyer);
         return { orderId: row.order_id, keyId: payments.keyId, amount: row.amount, currency: row.currency, plan, planName: PLANS[plan].name, email: buyer.email, name: buyer.name };
@@ -381,4 +545,8 @@ export function registerPaymentRoutes(app: FastifyInstance, o: PaymentRouteOptio
       return { ok: true, ignored: ev.event ?? "unknown" };
     });
   });
+}
+
+export function textHtml(text: string) {
+  return `<pre style="font:14px/1.5 ui-sans-serif,system-ui,sans-serif;white-space:pre-wrap">${text.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!)}</pre>`;
 }

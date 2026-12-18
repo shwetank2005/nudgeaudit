@@ -7,6 +7,7 @@ export interface Mail {
   subject: string;
   text: string;
   html: string;
+  attachments?: { filename: string; content: Buffer }[];
 }
 
 export interface Mailer {
@@ -19,7 +20,7 @@ export function createMailer(log: (msg: string) => void): Mailer {
   if (!key) {
     return {
       async send(m) {
-        log(`[mail not configured] to=${m.to} subject="${m.subject}"\n${m.text}`);
+        log(`[mail not configured] to=${m.to} subject="${m.subject}"${m.attachments?.length ? ` attachments=${m.attachments.map((a) => a.filename).join(",")}` : ""}\n${m.text}`);
       },
     };
   }
@@ -28,8 +29,15 @@ export function createMailer(log: (msg: string) => void): Mailer {
       const res = await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-        body: JSON.stringify({ from, to: [m.to], subject: m.subject, text: m.text, html: m.html }),
-        signal: AbortSignal.timeout(10_000),
+        body: JSON.stringify({
+          from,
+          to: [m.to],
+          subject: m.subject,
+          text: m.text,
+          html: m.html,
+          ...(m.attachments?.length ? { attachments: m.attachments.map((a) => ({ filename: a.filename, content: a.content.toString("base64") })) } : {}),
+        }),
+        signal: AbortSignal.timeout(20_000),
       });
       if (!res.ok) throw new Error(`mail send failed: ${res.status} ${await res.text()}`);
     },

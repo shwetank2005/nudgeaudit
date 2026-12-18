@@ -10,6 +10,7 @@ import { CHECK_BY_ID } from "./catalogue.js";
 import { Store, type ScanRow } from "./db.js";
 import { isPublicHost, normalizeStoreUrl } from "./guard.js";
 import { createMailer } from "./mailer.js";
+import { writeInvoicePdf } from "./invoice.js";
 import { registerPaymentRoutes } from "./payments.js";
 import { scanStore } from "./scan.js";
 import type { ScanResult } from "./types.js";
@@ -118,6 +119,13 @@ export async function startServer(opts: ServerOptions) {
     if (req.headers["x-api-key"] !== opts.apiKey) return reply.code(401).send({ error: "unauthorized" });
   });
 
+  // One Playwright browser, shared by scans and invoice PDFs.
+  let browser: Browser | null = null;
+  const getBrowser = async () => {
+    if (!browser?.isConnected()) browser = await chromium.launch({ args: ["--disable-dev-shm-usage", "--no-sandbox"] });
+    return browser;
+  };
+
   // ---- Store accounts (paid audit) -------------------------------------------
   const mailer = createMailer((m) => app.log.info(m));
   const accountDb = new AccountDb(join(opts.dataDir, "nudgeaudit.db"));
@@ -137,14 +145,10 @@ export async function startServer(opts: ServerOptions) {
     mailer,
     clientIp,
     log: (m) => app.log.warn(m),
+    renderPdf: async (inv, file) => writeInvoicePdf(inv, file, await getBrowser()),
   });
 
   // ---- Queue ----------------------------------------------------------------
-  let browser: Browser | null = null;
-  const getBrowser = async () => {
-    if (!browser?.isConnected()) browser = await chromium.launch({ args: ["--disable-dev-shm-usage", "--no-sandbox"] });
-    return browser;
-  };
   const queue: string[] = [];
   let running = 0;
   const pump = () => {

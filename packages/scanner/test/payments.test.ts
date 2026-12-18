@@ -1,17 +1,17 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Fastify from "fastify";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AccountDb } from "../src/accounts.js";
 import type { Mail } from "../src/mailer.js";
-import { amountPaise, checkoutSignature, parseBuyer, registerPaymentRoutes, webhookSignature } from "../src/payments.js";
+import { amountPaise, checkoutSignature, financialYear, istDate, parseBuyer, Payments, registerPaymentRoutes, webhookSignature } from "../src/payments.js";
 import { Plans } from "../src/plans.js";
 
 const cfg = { keyId: "rzp_test_abc", keySecret: "secret_key", webhookSecret: "hook_secret" };
 const buyer = { email: "Founder@Brand.in", name: "Brand Pvt Ltd", address: "12 MG Road, Bengaluru", stateCode: "29", gstin: "", acceptTerms: true };
 
-async function setup(capture: { status: string; amount?: number } = { status: "captured" }) {
+async function setup(capture: { status: string; amount?: number } = { status: "captured" }, opts: { live?: boolean; pdfFails?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "na-pay-"));
   const db = new AccountDb(join(dir, "t.db"));
   const mails: Mail[] = [];
@@ -27,7 +27,12 @@ async function setup(capture: { status: string; amount?: number } = { status: "c
     return new Response("not found", { status: 404 });
   }) as typeof fetch;
   const app = Fastify();
-  registerPaymentRoutes(app, { db, dataDir: dir, siteUrl: "https://nudgeaudit.in", mailer: { send: async (m) => void mails.push(m) }, clientIp: () => "1.2.3.4", log: () => {}, config: cfg, http, alertEmail: "alerts@x.in" });
+  const config = opts.live ? { ...cfg, keyId: "rzp_live_abc" } : cfg;
+  const renderPdf = async (inv: { number: string }, file: string) => {
+    if (opts.pdfFails) throw new Error("browser crashed");
+    writeFileSync(file, `%PDF ${inv.number}`);
+  };
+  registerPaymentRoutes(app, { db, dataDir: dir, siteUrl: "https://nudgeaudit.in", mailer: { send: async (m) => void mails.push(m) }, clientIp: () => "1.2.3.4", log: () => {}, config, http, alertEmail: "alerts@x.in", renderPdf, testBuyers: "founder@brand.in, ops@x.in" });
   await app.ready();
   const order = async () => (await app.inject({ method: "POST", url: "/api/pay/order", payload: { plan: "self_audit", ...buyer } })).json() as { orderId: string; amount: number; keyId: string };
   const webhook = (event: string, entity: Record<string, unknown>, secret = cfg.webhookSecret) => {
@@ -72,7 +77,60 @@ describe("razorpay payments", () => {
     const p = t.plansFor("founder@brand.in");
     expect(p).toHaveLength(1);
     expect(p[0]).toMatchObject({ plan: "self_audit", payment_ref: "pay_ABC123" });
+    await vi.waitFor(() => expect(t.mails).toHaveLength(2));
     expect(t.mails.map((m) => m.to).sort()).toEqual(["alerts@x.in", "founder@brand.in"]);
+    // Test keys: no invoice, and the receipt says so.
+    expect(t.mails.every((m) => !m.attachments)).toBe(true);
+    expect(t.mails.find((m) => m.to === "founder@brand.in")!.text).toMatch(/test-mode payment, so no GST invoice/);
+    expect(new Payments(t.db, new Plans(t.db), cfg).invoices()).toHaveLength(0);
+  });
+
+  it("live keys: numbers invoices in sequence and attaches the PDF to the receipt and the alert", async () => {
+    const t = await setup({ status: "captured" }, { live: true });
+    for (const n of [1, 2]) {
+      const o = await t.order();
+      await t.webhook("payment.captured", { id: `pay_ABC12${n}`, order_id: o.orderId, amount: 589882, currency: "INR", status: "captured" });
+      await t.webhook("order.paid", { id: `pay_ABC12${n}`, order_id: o.orderId, amount: 589882, currency: "INR", status: "captured" });
+    }
+    await vi.waitFor(() => expect(t.mails).toHaveLength(4));
+    const fy = financialYear(istDate(new Date().toISOString()));
+    const receipts = t.mails.filter((m) => m.to === "founder@brand.in");
+    expect(receipts.map((m) => m.attachments?.[0]?.filename).sort()).toEqual([`NudgeAudit-invoice-NA-${fy}-0001.pdf`, `NudgeAudit-invoice-NA-${fy}-0002.pdf`]);
+    expect(receipts[0]!.text).toMatch(new RegExp(`GST tax invoice NA/${fy}/000\\d from M/s Intellipath is attached`));
+    expect(t.mails.filter((m) => m.to === "alerts@x.in").every((m) => m.attachments?.length === 1 && /emailed to the buyer/.test(m.text))).toBe(true);
+    const inv = new Payments(t.db, new Plans(t.db), cfg).invoices();
+    expect(inv.map((i) => i.number)).toEqual([`NA/${fy}/0002`, `NA/${fy}/0001`]);
+    expect(inv.every((i) => i.sent_at && i.pdf_path)).toBe(true);
+    const body = JSON.parse(inv[1]!.json);
+    expect(body).toMatchObject({ buyer: { name: "Brand Pvt Ltd", stateCode: "29", state: "Karnataka" }, lines: [{ rate: 4999, sac: "998313" }], paymentRef: "pay_ABC121" });
+  });
+
+  it("live keys: if the PDF fails, the number is kept and the alert says how to retry", async () => {
+    const t = await setup({ status: "captured" }, { live: true, pdfFails: true });
+    const o = await t.order();
+    await t.webhook("payment.captured", { id: "pay_ABC123", order_id: o.orderId, amount: 589882, currency: "INR", status: "captured" });
+    await vi.waitFor(() => expect(t.mails).toHaveLength(2));
+    expect(t.mails.find((m) => m.to === "founder@brand.in")!.text).toMatch(/follows by email within one working day/);
+    expect(t.mails.find((m) => m.to === "alerts@x.in")!.text).toMatch(new RegExp(`NOT issued automatically: browser crashed[\\s\\S]*admin invoice ${o.orderId}`));
+    const p = new Payments(t.db, new Plans(t.db), cfg);
+    const first = p.invoiceByOrder(o.orderId)!;
+    expect(first.sent_at).toBeNull();
+    expect(p.assignInvoice(p.payment(o.orderId)!).number).toBe(first.number);
+  });
+
+  it("dates invoices in IST and splits financial years in April", () => {
+    expect(istDate("2026-12-18T20:00:00Z")).toBe("2026-12-19");
+    expect(financialYear("2026-12-19")).toBe("26-27");
+    expect(financialYear("2027-03-31")).toBe("26-27");
+    expect(financialYear("2027-04-01")).toBe("27-28");
+  });
+
+  it("test keys: only listed test buyers can place an order", async () => {
+    const t = await setup();
+    const r = await t.app.inject({ method: "POST", url: "/api/pay/order", payload: { plan: "self_audit", ...buyer, email: "stranger@shop.in" } });
+    expect(r.statusCode).toBe(403);
+    const live = await setup({ status: "captured" }, { live: true });
+    expect((await live.app.inject({ method: "POST", url: "/api/pay/order", payload: { plan: "self_audit", ...buyer, email: "stranger@shop.in" } })).statusCode).toBe(200);
   });
 
   it("rejects a webhook with a bad signature", async () => {

@@ -9,7 +9,7 @@ import { AccountDb, deliverAudit, purgeExpired, readTestLogin, verifyStatement }
 import { createMailer } from "./mailer.js";
 import { applyManualChecks, type ManualInput } from "./manual.js";
 import { type PlanId, PLANS, Plans } from "./plans.js";
-import type { PaymentRow } from "./payments.js";
+import { invoiceMail, issueInvoice, Payments, type PaymentRow, textHtml } from "./payments.js";
 import { runQuarterly } from "./quarterly.js";
 import { type InvoiceInput, invoiceTotals, writeInvoicePdf } from "./invoice.js";
 import { reportId } from "./report.js";
@@ -265,6 +265,47 @@ admin
     const rows = db.db.prepare("SELECT * FROM payments ORDER BY created_at DESC LIMIT 200").all() as unknown as PaymentRow[];
     for (const r of rows)
       console.log(`${r.created_at.slice(0, 16)}  ${r.status.padEnd(8)} ${r.plan.padEnd(10)} ${(r.amount / 100).toFixed(2).padStart(10)}  ${r.email.padEnd(30)} ${r.order_id}  ${r.payment_id ?? ""}`);
+  });
+
+admin
+  .command("invoices")
+  .description("list GST invoices issued for online payments, newest first")
+  .action(() => {
+    const db = accountDb();
+    const rows = new Payments(db, new Plans(db), { keyId: "", keySecret: "", webhookSecret: "" }).invoices();
+    if (!rows.length) return console.log("No invoices yet.");
+    for (const r of rows) {
+      const inv = JSON.parse(r.json) as InvoiceInput;
+      const t = invoiceTotals(inv);
+      console.log(`${r.number}  ${r.date}  ${t.total.toFixed(2).padStart(10)}  ${inv.buyer.name.slice(0, 30).padEnd(30)} ${r.order_id}  ${r.sent_at ? "sent" : "NOT SENT"}`);
+    }
+  });
+
+admin
+  .command("invoice")
+  .argument("<orderId>", "Razorpay order id of a paid order")
+  .option("--no-email", "only write the PDF")
+  .description("issue (or re-send) the GST invoice for a paid online order; keeps its number if it has one")
+  .action(async (orderId: string, o: { email: boolean }) => {
+    const db = accountDb();
+    const payments = new Payments(db, new Plans(db), { keyId: "", keySecret: "", webhookSecret: "" });
+    const row = payments.payment(orderId);
+    if (!row || row.status !== "paid") throw new Error("No paid order with that id (see: admin payments).");
+    const browser = await chromium.launch({ args: ["--disable-dev-shm-usage", "--no-sandbox"] });
+    try {
+      const out = await issueInvoice(payments, row, resolve(process.env.DATA_DIR ?? "data"), (inv, file) => writeInvoicePdf(inv, file, browser));
+      console.log(`Invoice ${out.inv.number}: ${out.file}`);
+      if (!o.email) return;
+      const m = invoiceMail(out.inv, `₹${invoiceTotals(out.inv).total.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`, (process.env.SITE_URL ?? "https://nudgeaudit.in").replace(/\/$/, ""));
+      const mailer = createMailer(console.log);
+      const attachments = [{ filename: out.filename, content: out.pdf }];
+      await mailer.send({ to: row.email, subject: m.subject, text: m.text, html: textHtml(m.text), attachments });
+      payments.markInvoice(out.inv.number, { sent: true });
+      await mailer.send({ to: process.env.ALERT_EMAIL ?? "hello@nudgeaudit.in", subject: `[NudgeAudit] ${m.subject} sent to ${row.email}`, text: m.text, html: textHtml(m.text), attachments });
+      console.log(`Emailed to ${row.email} and copied to hello@.`);
+    } finally {
+      await browser.close();
+    }
   });
 
 admin
