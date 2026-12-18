@@ -1,5 +1,4 @@
-# systemd unit for the free-scan API. Copy to /etc/systemd/system/, then:
-#   systemctl daemon-reload && systemctl enable --now nudgeaudit-scanner
+# systemd unit for the scanner API (free scans, accounts, audits). Installed by setup.sh.
 [Unit]
 Description=NudgeAudit scanner API
 After=network-online.target
@@ -9,6 +8,7 @@ Wants=network-online.target
 User=nudgeaudit
 WorkingDirectory=/opt/nudgeaudit/packages/scanner
 EnvironmentFile=/etc/nudgeaudit/scanner.env
+Environment=PLAYWRIGHT_BROWSERS_PATH=/opt/nudgeaudit/.browsers
 ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning dist/cli.js serve
 Restart=always
 RestartSec=5

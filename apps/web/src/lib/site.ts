@@ -5,6 +5,8 @@ export const site = {
   url: process.env.NEXT_PUBLIC_SITE_URL ?? "https://nudgeaudit.in",
   // TODO: replace with a monitored inbox on the real domain.
   contactEmail: process.env.NEXT_PUBLIC_CONTACT_EMAIL ?? "hello@nudgeaudit.in",
+  /** NEXT_PUBLIC_FREE_SCAN=off pauses the public free scan (the form shows a notice instead). */
+  freeScanOpen: process.env.NEXT_PUBLIC_FREE_SCAN !== "off",
   ruleDate: "1 January 2027",
   /** The business that sells NudgeAudit. Shown in the footer, contact, terms, privacy and invoices. */
   operator: {

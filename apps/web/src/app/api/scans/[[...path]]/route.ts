@@ -3,6 +3,7 @@
  * on the server. Screenshots are streamed through the same route.
  */
 import { SCANNER_API_KEY, SCANNER_URL } from "@/lib/scanner";
+import { site } from "@/lib/site";
 
 type Ctx = { params: Promise<{ path?: string[] }> };
 
@@ -46,5 +47,6 @@ export async function GET(req: Request, ctx: Ctx) {
 }
 
 export async function POST(req: Request, ctx: Ctx) {
+  if (!site.freeScanOpen) return Response.json({ error: "Free scans open very soon." }, { status: 503 });
   return forward(req, ctx, "POST");
 }

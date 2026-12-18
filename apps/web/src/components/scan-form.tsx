@@ -4,6 +4,7 @@ import { ArrowRight, Globe } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { site } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
 /** URL box with the submit button inside it. `dark` is for use on the ink hero. */
@@ -19,6 +20,10 @@ export function ScanForm({ className, dark = false, idSuffix }: { className?: st
       onSubmit={(e) => {
         e.preventDefault();
         const v = url.trim();
+        if (!site.freeScanOpen) {
+          setError(`Free scans open very soon. Write to ${site.contactEmail} and we'll scan your store first.`);
+          return;
+        }
         if (!/^(https?:\/\/)?[\w-]+(\.[\w-]+)+/i.test(v)) {
           setError("Enter your store's address, for example yourstore.in");
           return;

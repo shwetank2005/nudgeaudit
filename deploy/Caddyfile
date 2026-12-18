@@ -1,4 +1,17 @@
-# Caddy terminates TLS for the scanner API. Point a DNS A record (e.g. scan.nudgeaudit.in) at the VPS.
-scan.nudgeaudit.in {
-	reverse_proxy 127.0.0.1:8787
+# Caddy serves nudgeaudit.in with automatic HTTPS (Let's Encrypt) and proxies to the
+# Next.js site on 127.0.0.1:3000. The scanner (127.0.0.1:8787) is never exposed: only
+# the site talks to it, with the shared API key. Installed to /etc/caddy/Caddyfile by setup.sh.
+nudgeaudit.in {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+	reverse_proxy 127.0.0.1:3000
+}
+
+www.nudgeaudit.in {
+	redir https://nudgeaudit.in{uri} permanent
 }
