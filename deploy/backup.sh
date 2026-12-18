@@ -10,7 +10,7 @@ trap 'rm -rf "$TMP"' EXIT
 
 for db in "$DATA"/*.db "$DATA"/*.sqlite; do
   [ -f "$db" ] || continue
-  sqlite3 "$db" ".backup '$TMP/$(basename "$db")'"
+  sqlite3 "$db" ".backup '$TMP/$(basename "$db").bak'"  # .bak so the *.db excludes below don't drop it
 done
 cp /etc/nudgeaudit/*.env "$TMP/" 2>/dev/null || true
 tar -czf "$OUT/nudgeaudit-$STAMP.tar.gz" --exclude='*.db' --exclude='*.sqlite' --exclude='*.db-*' --exclude='./quarterly' -C "$TMP" . -C "$DATA" .
