@@ -2,6 +2,7 @@
 
 import { Check, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import { useState } from "react";
+import Image from "next/image";
 import { cn } from "@/lib/utils";
 
 type Example = {
@@ -117,7 +118,7 @@ const EXAMPLES: Example[] = [
 function Price({ note }: { note?: string }) {
   return (
     <div className="flex gap-3">
-      <div className="aspect-[4/5] w-14 shrink-0 rounded-md bg-[linear-gradient(135deg,#f3e8dc,#e6d3bf)]" />
+      <Image src="/sample/kurta.svg" alt="Indigo cotton kurta" width={160} height={200} unoptimized className="aspect-[4/5] w-14 shrink-0 rounded-md object-cover" />
       <div>
         <p className="text-sm font-semibold">Cotton kurta, indigo</p>
         <p className="mt-1 text-sm font-semibold">

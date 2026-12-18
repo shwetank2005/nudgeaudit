@@ -2,6 +2,7 @@
 
 import { Check, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import { cn } from "@/lib/utils";
 
 /**
@@ -65,7 +66,7 @@ export function ScanDemo() {
           <div className="relative overflow-hidden border-b border-white/10 bg-white p-5 text-ink sm:border-b-0 sm:border-r">
             {!done && <div className="pointer-events-none absolute inset-x-0 top-0 h-16 animate-scan-line bg-gradient-to-b from-transparent via-accent-bright/25 to-transparent [--scan-distance:340px]" />}
             <div className="flex gap-4">
-              <div className="aspect-[4/5] w-20 shrink-0 rounded-lg bg-[linear-gradient(135deg,#f3e8dc,#e6d3bf)]" />
+              <Image src="/sample/kurta.svg" alt="Indigo cotton kurta" width={160} height={200} unoptimized className="aspect-[4/5] w-20 shrink-0 rounded-lg object-cover" />
               <div className="min-w-0 flex-1 space-y-2.5">
                 <p className="text-sm font-semibold leading-snug">Cotton kurta, indigo</p>
                 <Mark on={on("price")} tone="review" className="w-fit">
