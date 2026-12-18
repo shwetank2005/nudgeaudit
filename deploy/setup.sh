@@ -15,6 +15,8 @@ log() { printf '\n== %s\n' "$*"; }
 
 log "System packages, time zone, firewall"
 export DEBIAN_FRONTEND=noninteractive
+# A fresh server runs its first-boot updates in the background; wait for the package lock.
+echo 'DPkg::Lock::Timeout "900";' > /etc/apt/apt.conf.d/90nudgeaudit-lock-wait
 apt-get update -y
 apt-get install -y ca-certificates curl gnupg git ufw fail2ban sqlite3 unattended-upgrades debian-keyring debian-archive-keyring apt-transport-https
 timedatectl set-timezone Asia/Kolkata
@@ -44,6 +46,7 @@ log "App user, folders and code"
 id nudgeaudit >/dev/null 2>&1 || useradd --system --create-home --home-dir /home/nudgeaudit --shell /usr/sbin/nologin nudgeaudit
 mkdir -p "$ETC" "$DATA" "$BACKUPS"
 chown nudgeaudit:nudgeaudit "$DATA"
+chgrp nudgeaudit "$ETC"
 chmod 750 "$ETC" "$DATA" "$BACKUPS"
 if [ ! -d "$APP/.git" ]; then
   git clone --branch "$BRANCH" "$REPO" "$APP"

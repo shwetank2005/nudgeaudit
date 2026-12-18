@@ -64,6 +64,15 @@ export function ScanForm({ className, dark = false, idSuffix }: { className?: st
           <span>Scan<span className="hidden sm:inline"> my store</span></span> <ArrowRight className="group-hover/btn:translate-x-0.5" />
         </Button>
       </div>
+      {!site.freeScanOpen && !error && (
+        <p className={cn("mt-2 text-sm", dark ? "text-white/60" : "text-muted-foreground")}>
+          Free scans open very soon. Write to{" "}
+          <a href={`mailto:${site.contactEmail}`} className="underline underline-offset-2">
+            {site.contactEmail}
+          </a>{" "}
+          for early access.
+        </p>
+      )}
       {error && (
         <p id={`${id}-error`} className={cn("mt-2 text-sm", dark ? "text-danger-bright" : "text-danger")}>
           {error}
