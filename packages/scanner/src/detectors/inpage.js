@@ -294,6 +294,15 @@
     var mr = me.getBoundingClientRect();
     var area = (Math.min(mr.right, vw) - Math.max(mr.left, 0)) * (Math.min(mr.bottom, vh) - Math.max(mr.top, 0));
     if (area < vw * vh * 0.2) continue; // headers, chat bubbles, sticky bars
+    // Site navigation, headers and footers (including open mega-menus) are not pop-ups.
+    if (me.matches('header, nav, footer, [role="navigation"], [role="banner"], [role="contentinfo"], [role="menu"], [role="menubar"]')) continue;
+    if (me.closest('header, nav, footer, [role="navigation"], [role="banner"], [role="contentinfo"]')) continue;
+    var navLinks = me.querySelectorAll('a[href]');
+    if (navLinks.length >= 8 && !me.querySelector('input[type="email"], input[type="tel"], form')) {
+      var linkChars = 0;
+      for (var nl = 0; nl < navLinks.length; nl++) linkChars += norm(navLinks[nl].innerText).length;
+      if (linkChars / Math.max(1, norm(me.innerText).length) > 0.6) continue; // mostly links: a menu
+    }
     var mtext = norm(me.innerText);
     if (mtext.length < 8) continue; // empty overlays/backdrops
     // Skip elements nested inside an already-found modal.

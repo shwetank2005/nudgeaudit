@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildChecks, classifyPreChecked, couldBeProductPath, dedupeKey, GRIEVANCE_TEXT, grievanceCandidates, partialCoverage, scoreChecks, storeSubdomain } from "../src/analyze.js";
+import { buildChecks, classifyPreChecked, couldBeProductPath, dedupeKey, GRIEVANCE_TEXT, GRIEVANCE_WEAK, grievanceCandidates, looksLikeClosedStore, partialCoverage, scoreChecks, storeSubdomain } from "../src/analyze.js";
 import { readStoreList } from "../src/batch.js";
 import { parseCsv, toCsv } from "../src/csv.js";
 import { isCheckoutUrl, isPrivateAddress, normalizeStoreUrl } from "../src/guard.js";
@@ -243,5 +243,25 @@ describe("partial coverage", () => {
     expect(partialCoverage({ mode: "quick", pages: [page("home"), page("product")] })).toBeUndefined();
     expect(partialCoverage({ mode: "full", pages: [page("home"), page("product"), page("cart")] })).toBeUndefined();
     expect(partialCoverage({ mode: "full", pages: [page("home")], error: "x" })).toBeUndefined();
+  });
+});
+
+describe("accuracy fixes, 19 Dec hand-check", () => {
+  it("reads 'Grievances and Redressal' as a weak grievance mention, not a named officer", () => {
+    const t = "Grievances and Redressal: write to support@brand.in";
+    expect(GRIEVANCE_TEXT.test(t)).toBe(false);
+    expect(GRIEVANCE_WEAK.test(t)).toBe(true);
+  });
+  it("gives a weak grievance mention a review, not a fix", () => {
+    const base = { pages: new Set(["home"] as const), grievanceFound: false, countryOfOriginFound: false, entity: { legalName: true, address: true, contact: true }, addedToCart: false, modalsSeen: 0 };
+    const g = (cov: Parameters<typeof buildChecks>[1]) => buildChecks([], cov).find((c) => c.check === "grievance_officer")!;
+    expect(g({ ...base, pages: new Set(["home"]) }).status).toBe("fix");
+    expect(g({ ...base, pages: new Set(["home"]), grievanceWeak: true }).status).toBe("review");
+  });
+  it("spots coming-soon and password pages", () => {
+    expect(looksLikeClosedStore("https://x.in/password", "X", "Enter store using password")).toBe(true);
+    expect(looksLikeClosedStore("https://priyaasi.com/", "Priyaasi", "Coming soon. Sign up to hear when we launch.")).toBe(true);
+    expect(looksLikeClosedStore("https://x.in/", "X", "New arrivals coming soon! " + "Shop rings necklaces ".repeat(200))).toBe(false);
+    expect(looksLikeClosedStore("https://x.in/", "X", "Shop rings and necklaces")).toBe(false);
   });
 });

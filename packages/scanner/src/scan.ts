@@ -8,6 +8,8 @@ import {
   dripPricing,
   findingsFromSignals,
   GRIEVANCE_TEXT,
+  GRIEVANCE_WEAK,
+  looksLikeClosedStore,
   grievanceCandidates,
   entityFromText,
   htmlToText,
@@ -68,6 +70,7 @@ class StoreScan {
   private origin!: string;
   private platform: ScanResult["platform"] = "unknown";
   private grievanceFound = false;
+  private grievanceWeak = false;
   private countryOfOriginFound = false;
   private entity = { legalName: false, address: false, contact: false };
   private addedToCart = false;
@@ -134,6 +137,7 @@ class StoreScan {
     const checks = buildChecks(this.findings, {
       pages: visited,
       grievanceFound: this.grievanceFound,
+      grievanceWeak: this.grievanceWeak,
       countryOfOriginFound: this.countryOfOriginFound,
       entity: this.entity,
       addedToCart: this.addedToCart,
@@ -326,6 +330,8 @@ class StoreScan {
           .evaluate(() => ({ title: document.title, text: (document.body?.innerText ?? "").replace(/\s+/g, " ").trim() }))
           .catch(() => ({ title: "", text: "" }));
         if (looksLikeBlockPage(head.title, head.text)) throw new Error("The site showed a bot-protection or block page, so it was not scanned.");
+        if (looksLikeClosedStore(page.url(), head.title, head.text))
+          throw new Error("The store is not open yet (it shows a coming-soon or password page), so no score is given.");
       }
       let home = await this.processPage(page, "home", viewport, dismissed);
       if (viewport === "desktop") {
@@ -422,7 +428,7 @@ class StoreScan {
     // Nagging: a marketing pop-up we already closed in this visit came back.
     for (const m of sig.modals) {
       this.modalsSeen++;
-      if (isMarketingPopup(m.text) && dismissed.has(popupSignature(m.text))) {
+      if (m.blocksCenter && isMarketingPopup(m.text) && dismissed.has(popupSignature(m.text))) {
         drafts.push({
           check: "nagging",
           severity: "fix",
@@ -657,7 +663,9 @@ class StoreScan {
         .then(async (r) => (r.ok() ? htmlToText(await r.text()) : ""))
         .catch(() => "");
       if (!text) continue;
-      if (GRIEVANCE_TEXT.test(text.replace(/\s+/g, " "))) this.grievanceFound = true;
+      const flat = text.replace(/\s+/g, " ");
+      if (GRIEVANCE_TEXT.test(flat)) this.grievanceFound = true;
+      else if (GRIEVANCE_WEAK.test(flat)) this.grievanceWeak = true;
       const e = entityFromText(text);
       this.entity.legalName ||= e.legalName;
       this.entity.address ||= e.address;

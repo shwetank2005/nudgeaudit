@@ -360,6 +360,8 @@ export function dripPricing(cartFees: { mark: string; text: string }[], productT
 export interface Coverage {
   pages: Set<PageKind>;
   grievanceFound: boolean;
+  /** A grievances section with a contact but no named officer ("Grievances and Redressal"). */
+  grievanceWeak?: boolean;
   countryOfOriginFound: boolean;
   /** Rule 4(2): legal name, geographic address and customer-care contact. */
   entity: { legalName: boolean; address: boolean; contact: boolean };
@@ -406,9 +408,10 @@ export function buildChecks(findings: Finding[], cov: Coverage): CheckResult[] {
       case "nagging":
         return cov.modalsSeen > 0 ? pass("Pop-ups did not return after being closed.") : pass("No repeated pop-ups seen.");
       case "grievance_officer":
-        return cov.grievanceFound
-          ? pass("A grievance officer or grievance link was found.")
-          : { check: info.id, name: info.name, status: "fix", note: "No grievance officer details found on the pages we visited.", findingIds: [] };
+        if (cov.grievanceFound) return pass("A grievance officer or grievance link was found.");
+        if (cov.grievanceWeak)
+          return { check: info.id, name: info.name, status: "review", note: "A grievances section was found, but it does not name a grievance officer.", findingIds: [] };
+        return { check: info.id, name: info.name, status: "fix", note: "No grievance officer details found on the pages we visited.", findingIds: [] };
       case "country_of_origin":
         if (!cov.pages.has("product")) return notChecked("No product page was reached.");
         return cov.countryOfOriginFound
@@ -452,6 +455,22 @@ export function rankFindings(findings: Finding[]): Finding[] {
 /** Text that names a grievance contact. Stores word it many ways, or just publish grievance@brand.in. */
 export const GRIEVANCE_TEXT =
   /grievance\s*(officer|redressal|redress|addressal|cell|contact|handling|mechanism)|for\s+(any\s+)?grievances?\b|nodal\s+officer|\bgrievances?[\w.+-]*@[\w-]+\.[\w.]+/i;
+
+/** A grievances section that may not name an officer. Weaker than GRIEVANCE_TEXT, so it only earns a review. */
+export const GRIEVANCE_WEAK = /grievances?\s+(and|&)\s+(redressal|complaints?)|redressal\s+of\s+(customer\s+)?grievances?|complaints?\s+(and|&)\s+grievances?/i;
+
+/** A store that is not open yet: Shopify password page or a bare "coming soon" page. Nothing to score. */
+export function looksLikeClosedStore(url: string, title: string, text: string): boolean {
+  let path = "";
+  try {
+    path = new URL(url).pathname;
+  } catch {
+    /* ignore */
+  }
+  if (/^\/password\/?$/.test(path)) return true;
+  if (text.length > 2500) return false;
+  return /\b(coming soon|launching soon|opening soon|under construction|store (is )?(closed|unavailable)|enter (the )?(store )?password|opening shortly|we('|’)?re launching)\b/i.test(`${title} ${text}`);
+}
 
 /** Words that, next to a PIN code, mark a postal address. Keep in step with detectors/inpage.js. */
 export const ADDRESS_WORDS =
