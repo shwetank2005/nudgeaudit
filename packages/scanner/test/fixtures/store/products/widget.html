@@ -1,0 +1,16 @@
+<!doctype html><html><head><title>Widget</title></head><body>
+<h1>Widget</h1>
+<p class="price"><s>₹1,999</s> ₹999</p>
+<p>Only 3 left in stock</p>
+<div class="countdown" id="cd">Sale ends in 00:15:00</div>
+<label><input type="checkbox" checked> Add shipping protection for ₹49</label><br>
+<label><input type="checkbox" id="news" checked> Send me offers and updates on WhatsApp</label>
+<p><button id="add">Add to cart</button> <button>Buy it now</button></p>
+<script>
+// Evergreen timer: restarts at 15 minutes for every new visitor.
+var end = Date.now() + 15*60*1000;
+function pad(n){return String(n).padStart(2,"0")}
+setInterval(function(){var s=Math.max(0,Math.round((end-Date.now())/1000));document.getElementById("cd").textContent="Sale ends in "+pad(Math.floor(s/3600))+":"+pad(Math.floor(s%3600/60))+":"+pad(s%60);},250);
+document.getElementById("add").onclick=function(){localStorage.setItem("cart","1");};
+</script>
+</body></html>

@@ -1,0 +1,164 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter/opsz.css";
+@import "@fontsource-variable/geist-mono";
+
+/*
+ * NudgeAudit brand system, 2026 refresh.
+ * Ink + teal from the brand drafts, Inter with optical sizing for display type,
+ * Geist Mono for evidence and metadata. Calm, precise, credible.
+ */
+:root {
+  --ink: #0b1f33;
+  --ink-950: #050b14;
+  --ink-900: #08121f;
+  --ink-2: #33475b;
+  --muted-ink: #5b6b78;
+  --line: #e3e8ee;
+  --line-strong: #d5dde3;
+  --soft: #f6f8fa;
+  --teal: #0e8f7e;
+  --teal-2: #2ec4a6;
+  --teal-soft: #e3f5f1;
+  --amber: #b45309;
+  --amber-2: #f2a33a;
+  --amber-soft: #fef3e2;
+  --red: #b42318;
+  --red-2: #f97066;
+  --red-soft: #fdecea;
+
+  --background: #ffffff;
+  --foreground: var(--ink);
+  --card: #ffffff;
+  --card-foreground: var(--ink);
+  --primary: var(--ink);
+  --primary-foreground: #ffffff;
+  --accent: var(--teal);
+  --accent-foreground: #ffffff;
+  --muted: var(--soft);
+  --muted-foreground: var(--muted-ink);
+  --border: var(--line);
+  --ring: var(--teal-2);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent-bright: var(--teal-2);
+  --color-accent-soft: var(--teal-soft);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--line-strong);
+  --color-ring: var(--ring);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-900: var(--ink-900);
+  --color-ink-950: var(--ink-950);
+  --color-warning: var(--amber);
+  --color-warning-bright: var(--amber-2);
+  --color-warning-soft: var(--amber-soft);
+  --color-danger: var(--red);
+  --color-danger-bright: var(--red-2);
+  --color-danger-soft: var(--red-soft);
+  --font-sans: "Inter Variable", Inter, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --animate-accordion-down: accordion-down 0.2s ease-out;
+  --animate-accordion-up: accordion-up 0.2s ease-out;
+  --animate-fade-up: fade-up 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  --animate-scan-line: scan-line 3.2s ease-in-out infinite;
+  --animate-pulse-ring: pulse-ring 2s ease-out infinite;
+
+  @keyframes accordion-down {
+    from { height: 0; }
+    to { height: var(--radix-accordion-content-height); }
+  }
+  @keyframes accordion-up {
+    from { height: var(--radix-accordion-content-height); }
+    to { height: 0; }
+  }
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes scan-line {
+    0% { transform: translateY(0); opacity: 0; }
+    10% { opacity: 1; }
+    90% { opacity: 1; }
+    100% { transform: translateY(var(--scan-distance, 360px)); opacity: 0; }
+  }
+  @keyframes pulse-ring {
+    0% { box-shadow: 0 0 0 0 rgb(46 196 166 / 0.5); }
+    100% { box-shadow: 0 0 0 8px rgb(46 196 166 / 0); }
+  }
+}
+
+@layer base {
+  * { border-color: var(--border); }
+  html { scroll-behavior: smooth; }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-optical-sizing: auto;
+    font-feature-settings: "cv11", "ss01", "ss03";
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection { background: rgb(46 196 166 / 0.25); }
+}
+
+@layer utilities {
+  /* Faint engineering grid used behind dark sections. */
+  .bg-grid {
+    background-image:
+      linear-gradient(to right, rgb(255 255 255 / 0.05) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(255 255 255 / 0.05) 1px, transparent 1px);
+    background-size: 56px 56px;
+  }
+  .bg-grid-light {
+    background-image:
+      linear-gradient(to right, rgb(11 31 51 / 0.05) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(11 31 51 / 0.05) 1px, transparent 1px);
+    background-size: 56px 56px;
+  }
+  .mask-fade-b { mask-image: linear-gradient(to bottom, black 40%, transparent); }
+  .mask-radial { mask-image: radial-gradient(ellipse 70% 60% at 50% 30%, black 30%, transparent 75%); }
+  .text-balance { text-wrap: balance; }
+  .text-pretty { text-wrap: pretty; }
+  .text-gradient {
+    background: linear-gradient(100deg, #ffffff 10%, #a7f0e0 45%, #2ec4a6 90%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  /* Card with a 1px gradient border. */
+  .border-gradient {
+    border: 1px solid transparent;
+    background:
+      linear-gradient(var(--card-bg, #fff), var(--card-bg, #fff)) padding-box,
+      linear-gradient(135deg, rgb(46 196 166 / 0.8), rgb(14 143 126 / 0.15) 40%, rgb(11 31 51 / 0.12)) border-box;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+
+/* Terms and privacy (HTML generated from the legal pack). */
+.legal { font-size: 15px; line-height: 1.7; color: var(--ink-2); }
+.legal h1 { margin: 2.5rem 0 0.75rem; font-size: 1.15rem; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
+.legal p { margin: 0.75rem 0; }
+.legal ol, .legal ul { margin: 0.75rem 0; padding-left: 1.5rem; }
+.legal ol { list-style: decimal; } .legal ul { list-style: disc; }
+.legal li { margin: 0.35rem 0; }
+.legal strong { color: var(--ink); font-weight: 600; }
+.legal table { width: 100%; margin: 1rem 0; border-collapse: collapse; font-size: 13px; display: block; overflow-x: auto; }
+.legal th, .legal td { border-bottom: 1px solid var(--line); padding: 0.6rem 0.75rem; text-align: left; vertical-align: top; }
+.legal th { font-weight: 600; color: var(--ink); }

@@ -1,0 +1,9 @@
+packages:
+  - "packages/*"
+  - "apps/*"
+onlyBuiltDependencies:
+  - esbuild
+  - "@tailwindcss/oxide"
+ignoredBuiltDependencies:
+  - sharp
+  - unrs-resolver

@@ -1,0 +1,19 @@
+# systemd unit for the website (Next.js). Installed by setup.sh.
+[Unit]
+Description=NudgeAudit website
+After=network-online.target nudgeaudit-scanner.service
+Wants=network-online.target
+
+[Service]
+User=nudgeaudit
+WorkingDirectory=/opt/nudgeaudit/apps/web
+EnvironmentFile=/etc/nudgeaudit/web.env
+ExecStart=/opt/nudgeaudit/apps/web/node_modules/.bin/next start -H 127.0.0.1 -p 3000
+Restart=always
+RestartSec=5
+MemoryMax=1536M
+NoNewPrivileges=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
