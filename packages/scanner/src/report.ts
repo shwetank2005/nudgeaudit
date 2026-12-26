@@ -484,7 +484,7 @@ export function statementState(r: ScanResult, businessName?: string | null) {
     : openReview
       ? `No “fix now” findings. ${plural(openReview, "check has", "checks have")} items not yet cleared by a re-scan or the reviewer, so the statement does not declare the site free of dark patterns.`
       : closed
-        ? `No open findings. ${plural(closed, "check had", "checks had")} items that the store reviewed and kept, with its reasons in the report.`
+        ? `No open findings. ${plural(closed, "check had", "checks had")} items that the reviewer examined and agreed are not dark patterns, with reasons in the report.`
         : "No open findings on the pages tested.";
   return { draft, declares: !draft && openReview === 0, reasons, result, openReview, closed };
 }
