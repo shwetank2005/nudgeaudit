@@ -130,6 +130,11 @@ describe("report", async () => {
     expect(renderCertificateHtml({ ...base, counts: { ...base.counts, fix: 0, not_checked: 0 } })).not.toContain("DRAFT");
     expect(renderBadgeSvg(base)).toContain("In progress");
   });
+  it("adds the store's 'does not use' declaration only to a final statement", () => {
+    const final = { ...base, counts: { ...base.counts, fix: 0, not_checked: 0 } };
+    expect(renderCertificateHtml(final, { businessName: "Shop Pvt Ltd" })).toContain("Shop Pvt Ltd declares that, on the audit date, shop.in does not use any of the dark patterns");
+    expect(renderCertificateHtml(base)).not.toContain("does not use any of the dark patterns");
+  });
   it("says when findings were not reviewed by a person", async () => {
     expect(await renderReportHtml(base, "/nonexistent")).toContain("not yet been reviewed by a person");
   });
