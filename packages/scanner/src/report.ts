@@ -455,36 +455,61 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
 }
 
 /** Up to 8 categories with an example product for each pattern seen there. */
+const CHECK_KINDS = new Set(["struck_price", "no_country_of_origin"]);
+const CHECK_NOTE: Record<string, string> = {
+  struck_price: "Not a problem by itself. Each old price must be the lowest price of the last 30 days.",
+  no_country_of_origin: "A legal duty from 1 January: each product page must state where it was made.",
+};
+
+/** Up to 8 rows: a few categories with an example product for each pattern seen there. */
 function catTable(sw: NonNullable<ScanResult["sweep"]>): string {
-  const withCats = sw.patterns.filter((p) => p.categories?.length && p.kind !== "no_country_of_origin");
+  const withCats = sw.patterns.filter((p) => p.categories?.length && !CHECK_KINDS.has(p.kind));
   if (!withCats.length) return "";
+  const per = Math.max(1, Math.floor(8 / withCats.length));
   return `<h3 class="section-gap">Examples by category</h3>
   <table><thead><tr><th>Pattern</th><th>Category</th><th>Example product</th></tr></thead><tbody>
   ${withCats
-    .flatMap((p) => p.categories!.slice(0, 4).map((c, i) => `<tr><td>${i === 0 ? esc(SWEEP_LABEL[p.kind]) : ""}</td><td>${esc(c.name)}</td><td style="overflow-wrap:anywhere">${esc(c.url.replace(/^https?:\/\//, "").slice(0, 70))}</td></tr>`))
+    .flatMap((p) => p.categories!.slice(0, per).map((c, i) => `<tr><td>${i === 0 ? esc(SWEEP_LABEL[p.kind]) : ""}</td><td>${esc(c.name)}</td><td style="overflow-wrap:anywhere">${esc(c.url.replace(/^https?:\/\//, "").slice(0, 60))}</td></tr>`))
+    .slice(0, 8)
     .join("")}
   </tbody></table>`;
 }
 
 function cataloguePage(r: ScanResult, id: string, total: number): string {
   const sw = r.sweep!;
-  const size = sw.catalogueSize == null ? "an unknown number of products" : `${sw.catalogueAtLeast ? "at least " : ""}${sw.catalogueSize} products`;
-  const rows = sw.patterns.length
-    ? sw.patterns
+  const size = sw.catalogueSize == null ? "an unknown number of products" : `${sw.catalogueSize.toLocaleString("en-IN")}${sw.catalogueAtLeast ? " or more" : ""} products`;
+  const seen = (p: (typeof sw.patterns)[number]) =>
+    `${p.products} of ${sw.checked} products${sw.categoryTotal && p.categories ? `<br><span class="muted">${p.categories.length} of ${sw.categoriesChecked} categories</span>` : ""}`;
+  const patterns = sw.patterns.filter((p) => !CHECK_KINDS.has(p.kind));
+  const checks = sw.patterns.filter((p) => CHECK_KINDS.has(p.kind));
+  const rows = patterns.length
+    ? patterns
         .map(
-          (p) => `<tr><td><b>${esc(SWEEP_LABEL[p.kind])}</b></td><td>${p.products} of ${sw.checked} products${sw.categoryTotal && p.categories ? `<br><span class="muted">${p.categories.length} of ${sw.categoriesChecked} categories</span>` : ""}</td><td>${p.sample ? `“${esc(p.sample)}”` : "—"}</td><td style="overflow-wrap:anywhere">${p.sources.length ? esc(p.sources.join(", ")) : "—"}</td></tr>`,
+          (p) =>
+            `<tr><td><b>${esc(SWEEP_LABEL[p.kind])}</b></td><td>${seen(p)}</td><td>${p.sample ? `“${esc(p.sample)}”` : "—"}</td><td style="overflow-wrap:anywhere">${p.sources.length ? esc(p.sources.join(", ")) : "Your theme or an app (check your store admin)"}</td></tr>`,
         )
         .join("")
-    : `<tr><td colspan="4">None of the patterns below appeared on the product pages we opened.</td></tr>`;
+    : `<tr><td colspan="4">No urgency or scarcity pattern appeared on the product pages we opened.</td></tr>`;
+  const checkRows = checks.length
+    ? `<h3 class="section-gap">Also to check on product pages</h3>
+  <table><thead><tr><th>Item</th><th>Products where seen</th><th>Why it matters</th></tr></thead><tbody>
+  ${checks.map((p) => `<tr><td><b>${esc(SWEEP_LABEL[p.kind])}</b></td><td>${seen(p)}</td><td>${esc(CHECK_NOTE[p.kind] ?? "")}</td></tr>`).join("")}
+  </tbody></table>`
+    : "";
+  const extra = sw.checked > (sw.categoriesChecked ?? 0) && sw.categoryTotal ? ", plus others spread across the catalogue" : "";
+  const how = sw.categoryTotal
+    ? `, one from each of ${sw.categoriesChecked} categories chosen from across your ${sw.categoryTotal}${extra}`
+    : " spread across the whole catalogue";
   return `
 <section class="page">
   ${head(r, id)}
   <div class="eyebrow">Across your catalogue</div>
-  <h2>How widely each pattern appears</h2>
-  <p>Your store lists ${esc(size)}${sw.categoryTotal ? ` in ${sw.categoryTotal} categories` : ""}. Besides the main scan, we opened <b>${sw.checked}</b> product pages${sw.categoryTotal ? `, at least one from each of ${sw.categoriesChecked} categories, plus others spread across the catalogue` : " spread across the whole catalogue"}${sw.failed ? ` (${sw.failed} more did not load)` : ""}, and counted where each pattern appears.${sw.stoppedEarly ? ` ${esc(sw.stoppedEarly)}` : ""}</p>
+  <h2>How widely each pattern appears on product pages</h2>
+  <p>Your store lists ${esc(size)}${sw.categoryTotal ? ` in ${sw.categoryTotal} categories` : ""}. Besides the main scan, we opened <b>${sw.checked}</b> product pages${how}${sw.failed ? ` (${sw.failed} more did not load)` : ""}.${sw.stoppedEarly ? ` ${esc(sw.stoppedEarly)}` : ""}</p>
   <table><thead><tr><th>Pattern</th><th>Products where seen</th><th>Example wording</th><th>Likely source</th></tr></thead><tbody>${rows}</tbody></table>
   ${catTable(sw)}
-  <p class="muted section-gap" style="font-size:8.5pt">Counts cover only the product pages we opened. “Likely source” is read from the page's code (class names and Shopify app names); check in your store admin which app or theme setting adds it. Turning off one app or setting usually fixes every page at once. Each kind of pattern also has its own finding page with a screenshot.</p>
+  ${checkRows}
+  <p class="muted section-gap" style="font-size:8.5pt">This page covers product pages only. Findings on other pages, such as the cart, are on their own pages. Counts cover only the product pages we opened. A likely source is named only when the page loads a known urgency or countdown app; otherwise check your store admin for the app or theme setting that adds it. Turning off one app or setting usually fixes every page at once.</p>
   ${foot(3, total)}
 </section>`;
 }

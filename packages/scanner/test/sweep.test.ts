@@ -53,3 +53,17 @@ describe("catalogue sweep", () => {
     expect(s.patterns[0]!.categories!.map((c) => c.name)).toEqual(["Earrings", "Rings"]);
   });
 });
+
+describe("category clean-up", () => {
+  it("merges near-duplicate collections", async () => {
+    const { dedupeCategories } = await import("../src/sweep.js");
+    const out = dedupeCategories([{ title: "Ficus plants" }, { title: "Ficus Pot Plants" }, { title: "Aglaonema plants" }, { title: "Aglaonema Pot Plant" }, { title: "Seeds" }]);
+    expect(out.map((c) => c.title)).toEqual(["Ficus plants", "Aglaonema plants", "Seeds"]);
+  });
+  it("only names app scripts that look like urgency apps", async () => {
+    const { SOURCE_HINT } = await import("../src/sweep.js");
+    expect(SOURCE_HINT.test("whatsapp-abandoned-cart")).toBe(false);
+    expect(SOURCE_HINT.test("product__info-wrapper")).toBe(false);
+    expect(SOURCE_HINT.test("hurrify-countdown")).toBe(true);
+  });
+});

@@ -40,8 +40,31 @@ export function locsFrom(xml: string): string[] {
   return [...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)].map((m) => m[1]!.replace(/&amp;/g, "&"));
 }
 
-/** Words in class names, ids and script paths that point at the app or widget behind a pattern. */
-export const SOURCE_HINT = /(app|widget|timer|countdown|fomo|pop|urgen|stock|visitor|viewer|watch|sold|scarc|hurry|social|proof|trust|sales)/i;
+/** Shopify app names (from app script paths) that point at an urgency, counter or stock app. Layout class names are not used: they mislead. */
+export const SOURCE_HINT = /(timer|countdown|fomo|urgen|scarc|hurry|sales-?pop|social-?proof|visitor|viewer|stock-?(alert|counter|count)|sold-?count|live-?view)/i;
+
+/** Collection titles that differ only by filler words ("Ficus plants" / "Ficus Pot Plants") are one category. */
+export function categoryKey(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .split(/\s+/)
+    .filter((w) => w && !/^(plants?|pots?|collections?|online|buy|the|and|for|of|in|with|shop|store|items?|products?|range|new|best|sellers?|sale|all)$/.test(w))
+    .map((w) => w.replace(/(es|s)$/, ""))
+    .join(" ")
+    .trim() || title.toLowerCase();
+}
+
+/** Merge near-duplicate categories, keeping the first title of each. */
+export function dedupeCategories<T extends { title: string }>(cols: T[]): T[] {
+  const seen = new Set<string>();
+  return cols.filter((c) => {
+    const k = categoryKey(c.title);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
 
 export class SweepTally {
   private map = new Map<SweepKind, SweepPattern>();

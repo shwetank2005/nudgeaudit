@@ -27,7 +27,7 @@ import { BOT_NAME, loadRobots, type RobotsPolicy } from "./robots.js";
 import { captureFinding } from "./screenshot.js";
 import { judgeTimer, parseCountdownSeconds, timerReset, type TimerVerdict } from "./timer.js";
 import type { Finding, PageKind, PageVisit, ScanMode, ScanResult, SweepKind, SweepSummary, Viewport } from "./types.js";
-import { locsFrom, NOT_A_CATEGORY, planSweep, SOURCE_HINT, sweepKindsOf, SweepTally } from "./sweep.js";
+import { dedupeCategories, locsFrom, NOT_A_CATEGORY, planSweep, SOURCE_HINT, spreadPick, sweepKindsOf, SweepTally } from "./sweep.js";
 
 export interface ScanOptions {
   mode: ScanMode;
@@ -47,6 +47,8 @@ export interface ScanOptions {
   pageTimeoutMs?: number;
   /** Paid audit: open up to this many product pages (spread over the catalogue) to count where each pattern appears. */
   sweep?: number;
+  /** Time limit for the sweep, in ms. Default 15 minutes. */
+  sweepBudgetMs?: number;
 }
 
 const DESKTOP_UA =
@@ -701,8 +703,14 @@ class StoreScan {
       this.log(`sweep: ${picks.length} of ${total ?? "?"} products, ${categoryTotal} categories`);
       const page = await ctx.newPage();
       const dismissed = new Set<string>();
+      // A store that slows us down must not hold a paid audit for an hour: stop and say so.
+      const deadline = Date.now() + (this.opts.sweepBudgetMs ?? 15 * 60_000);
       for (const { url, category } of picks) {
         if (this.opts.signal?.aborted) break;
+        if (Date.now() > deadline) {
+          stopped = `We stopped after ${tally.checked} product pages because the store was loading slowly.`;
+          break;
+        }
         if (!this.robots.isAllowed(url)) continue;
         await this.politeWait();
         let status = 0;
@@ -784,16 +792,17 @@ class StoreScan {
         const catPicks: { url: string; category: string }[] = [];
         let categoryTotal = 0;
         const cbody = await get(`${this.origin}/collections.json?limit=250`);
-        let cols: { handle: string; title: string }[] = [];
+        let cols: { handle: string; title: string; products_count?: number }[] = [];
         try {
-          cols = cbody ? ((JSON.parse(cbody) as { collections: { handle: string; title: string }[] }).collections ?? []) : [];
+          cols = cbody ? ((JSON.parse(cbody) as { collections: typeof cols }).collections ?? []) : [];
         } catch {
           cols = [];
         }
-        cols = cols.filter((c) => !NOT_A_CATEGORY.test(c.handle));
+        cols = dedupeCategories(cols.filter((c) => !NOT_A_CATEGORY.test(c.handle) && c.products_count !== 0));
         categoryTotal = cols.length;
         const taken = new Set<string>();
-        for (const c of cols.slice(0, Math.min(40, max))) {
+        // Categories spread over the whole list (not just A to F), leaving room for products spread over the catalogue.
+        for (const c of spreadPick(cols, Math.min(30, Math.ceil(max * 0.6)))) {
           const body = await get(`${this.origin}/collections/${c.handle}/products.json?limit=5`);
           if (!body) continue;
           try {
@@ -834,18 +843,9 @@ class StoreScan {
             .map((s) => (s as HTMLScriptElement).src)
             .map((u) => /\/extensions\/[^/]+\/([a-z0-9-]+?)-\d+\//i.exec(u)?.[1] ?? null)
             .filter((x): x is string => !!x);
+          const rel = [...new Set(apps.filter((a) => re.test(a)))].slice(0, 2);
           const out: Record<string, string[]> = {};
-          for (const m of marks) {
-            const el = document.querySelector(`[data-na-mark="${m}"]`);
-            const tokens: string[] = [];
-            for (let n: Element | null = el, d = 0; n && d < 8; n = n.parentElement, d++) {
-              for (const t of [n.id, ...(typeof n.className === "string" ? n.className.split(/\s+/) : [])]) {
-                if (t && t.length < 50 && re.test(t) && !tokens.includes(t)) tokens.push(t);
-              }
-            }
-            const rel = apps.filter((a) => re.test(a));
-            out[m] = [...tokens.slice(0, 2), ...rel.slice(0, 2).map((a) => `app: ${a}`)];
-          }
+          for (const m of marks) out[m] = rel.map((a) => `Shopify app: ${a}`);
           return out;
         },
         { marks: marked.map((f) => f.mark!), hint: SOURCE_HINT.source },
