@@ -12,6 +12,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Browser } from "playwright";
 import { CHECK_BY_ID } from "./catalogue.js";
+import { SWEEP_LABEL } from "./sweep.js";
 import type { CheckResult, CheckStatus, Finding, ScanResult } from "./types.js";
 
 export interface ReportOptions {
@@ -318,7 +319,8 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
   const id = reportId(r);
   const scope = scopeText(r);
   const findings = reportItems(r);
-  const total = 3 + findings.length + r.checks.filter((c) => c.method === "reviewer_test").length;
+  const off = r.sweep && r.sweep.checked > 0 ? 1 : 0;
+  const total = 3 + off + findings.length + r.checks.filter((c) => c.method === "reviewer_test").length;
   const patterns = r.checks.filter((c) => CHECK_BY_ID[c.check].kind === "pattern");
   const duties = r.checks.filter((c) => CHECK_BY_ID[c.check].kind === "duty");
   const reviewer = r.reviewedBy ?? o.reviewedBy;
@@ -368,6 +370,8 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
   ${foot(2, total)}
 </section>`;
 
+  const catalogue = off ? cataloguePage(r, id, total) : "";
+
   const findingPages = await Promise.all(
     findings.map(async (f, i) => {
       const info = CHECK_BY_ID[f.check];
@@ -388,7 +392,7 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
   </dl>
   <div class="rule"><b>Rule.</b> ${esc(legalText(f.check))}.</div>
   <div class="fixbox"><h3>${f.severity === "fix" || !f.url ? "How to fix it" : "What to do"}</h3><p>${f.severity === "fix" || !f.url ? esc(adviceFor(f)) : `Check whether this is accurate. If it is, keep a record that proves it (${esc(PROOF[f.check] ?? "for example, screenshots or data behind the claim")}). If it is not: ${esc(adviceFor(f).charAt(0).toLowerCase() + adviceFor(f).slice(1))}`} Then ask for a re-scan; a passed re-scan closes this finding.</p></div>
-  ${foot(3 + i, total)}
+  ${foot(3 + off + i, total)}
 </section>`;
     }),
   );
@@ -404,7 +408,7 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
   ${imgs.map((src, k) => `<div class="shot" style="margin-bottom:4mm"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp; Evidence ${k + 1} · captured by ${esc(reviewer ?? "reviewer")}</div><img src="${src}" alt="Evidence ${k + 1}" style="max-height:${imgs.length > 1 ? 70 : 120}mm"></div>`).join("")}
   <dl class="kv"><div><dt>What the reviewer did and saw</dt><dd>${esc(c.note ?? "")}</dd></div><div><dt>Rule</dt><dd>${esc(legalText(c.check))}</dd></div></dl>
   ${c.status !== "pass" ? `<div class="fixbox"><h3>How to fix it</h3><p>${esc(CHECK_BY_ID[c.check].fix)}</p></div>` : ""}
-  ${foot(3 + findings.length + i, total)}
+  ${foot(3 + off + findings.length + i, total)}
 </section>`;
     }),
   );
@@ -425,6 +429,7 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
     <li>An automated browser visited ${esc(r.finalUrl)} as a first-time shopper on ${scope.devices}, and loaded the ${esc(scope.pages)} pages (${scope.count} page loads).</li>
     <li>Countdown timers were re-read after a few seconds and again in a fresh browser session, to see whether they restart for each visitor.</li>
     <li>One item was added to the cart in the bot's own session to check for added fees and add-ons. No order was placed, and checkout and payment pages are blocked in code.</li>
+    ${r.sweep && r.sweep.checked ? `<li>To see how widely each pattern appears, ${r.sweep.checked} product pages spread across the catalogue were also opened on a computer screen (see “Across your catalogue”). They are not listed one by one below.</li>` : ""}
     <li>robots.txt was respected and page loads were spaced out.</li>
     <li>${reviewed}</li>
   </ul>
@@ -444,9 +449,44 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
 </section>`;
 
   return markSample(
-    `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>NudgeAudit report ${id} · ${esc(r.host)}</title><style>${CSS}</style></head><body>${cover}${summary}${findingPages.join("")}${evidencePages.join("")}${scopePage}</body></html>`,
+    `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>NudgeAudit report ${id} · ${esc(r.host)}</title><style>${CSS}</style></head><body>${cover}${summary}${catalogue}${findingPages.join("")}${evidencePages.join("")}${scopePage}</body></html>`,
     o.sample,
   );
+}
+
+/** Up to 8 categories with an example product for each pattern seen there. */
+function catTable(sw: NonNullable<ScanResult["sweep"]>): string {
+  const withCats = sw.patterns.filter((p) => p.categories?.length && p.kind !== "no_country_of_origin");
+  if (!withCats.length) return "";
+  return `<h3 class="section-gap">Examples by category</h3>
+  <table><thead><tr><th>Pattern</th><th>Category</th><th>Example product</th></tr></thead><tbody>
+  ${withCats
+    .flatMap((p) => p.categories!.slice(0, 4).map((c, i) => `<tr><td>${i === 0 ? esc(SWEEP_LABEL[p.kind]) : ""}</td><td>${esc(c.name)}</td><td style="overflow-wrap:anywhere">${esc(c.url.replace(/^https?:\/\//, "").slice(0, 70))}</td></tr>`))
+    .join("")}
+  </tbody></table>`;
+}
+
+function cataloguePage(r: ScanResult, id: string, total: number): string {
+  const sw = r.sweep!;
+  const size = sw.catalogueSize == null ? "an unknown number of products" : `${sw.catalogueAtLeast ? "at least " : ""}${sw.catalogueSize} products`;
+  const rows = sw.patterns.length
+    ? sw.patterns
+        .map(
+          (p) => `<tr><td><b>${esc(SWEEP_LABEL[p.kind])}</b></td><td>${p.products} of ${sw.checked} products${sw.categoryTotal && p.categories ? `<br><span class="muted">${p.categories.length} of ${sw.categoriesChecked} categories</span>` : ""}</td><td>${p.sample ? `“${esc(p.sample)}”` : "—"}</td><td style="overflow-wrap:anywhere">${p.sources.length ? esc(p.sources.join(", ")) : "—"}</td></tr>`,
+        )
+        .join("")
+    : `<tr><td colspan="4">None of the patterns below appeared on the product pages we opened.</td></tr>`;
+  return `
+<section class="page">
+  ${head(r, id)}
+  <div class="eyebrow">Across your catalogue</div>
+  <h2>How widely each pattern appears</h2>
+  <p>Your store lists ${esc(size)}${sw.categoryTotal ? ` in ${sw.categoryTotal} categories` : ""}. Besides the main scan, we opened <b>${sw.checked}</b> product pages${sw.categoryTotal ? `, at least one from each of ${sw.categoriesChecked} categories, plus others spread across the catalogue` : " spread across the whole catalogue"}${sw.failed ? ` (${sw.failed} more did not load)` : ""}, and counted where each pattern appears.${sw.stoppedEarly ? ` ${esc(sw.stoppedEarly)}` : ""}</p>
+  <table><thead><tr><th>Pattern</th><th>Products where seen</th><th>Example wording</th><th>Likely source</th></tr></thead><tbody>${rows}</tbody></table>
+  ${catTable(sw)}
+  <p class="muted section-gap" style="font-size:8.5pt">Counts cover only the product pages we opened. “Likely source” is read from the page's code (class names and Shopify app names); check in your store admin which app or theme setting adds it. Turning off one app or setting usually fixes every page at once. Each kind of pattern also has its own finding page with a screenshot.</p>
+  ${foot(3, total)}
+</section>`;
 }
 
 export function renderCertificateHtml(r: ScanResult, o: ReportOptions = {}): string {

@@ -26,7 +26,8 @@ import { isCheckoutUrl, isPaymentAsset, isPublicHost, normalizeStoreUrl } from "
 import { BOT_NAME, loadRobots, type RobotsPolicy } from "./robots.js";
 import { captureFinding } from "./screenshot.js";
 import { judgeTimer, parseCountdownSeconds, timerReset, type TimerVerdict } from "./timer.js";
-import type { Finding, PageKind, PageVisit, ScanMode, ScanResult, Viewport } from "./types.js";
+import type { Finding, PageKind, PageVisit, ScanMode, ScanResult, SweepKind, SweepSummary, Viewport } from "./types.js";
+import { locsFrom, NOT_A_CATEGORY, planSweep, SOURCE_HINT, sweepKindsOf, SweepTally } from "./sweep.js";
 
 export interface ScanOptions {
   mode: ScanMode;
@@ -44,6 +45,8 @@ export interface ScanOptions {
   signal?: AbortSignal;
   /** Page load timeout in ms (one retry follows a timeout). Default 30 s, or NA_PAGE_TIMEOUT_MS. */
   pageTimeoutMs?: number;
+  /** Paid audit: open up to this many product pages (spread over the catalogue) to count where each pattern appears. */
+  sweep?: number;
 }
 
 const DESKTOP_UA =
@@ -77,6 +80,7 @@ class StoreScan {
   private modalsSeen = 0;
   private productUrl: string | null = null;
   private productText: string | null = null;
+  private sweep: SweepSummary | undefined;
   /** First countdown reading per page kind, to spot timers that restart for each new visitor. */
   private timerFirstSeen = new Map<PageKind, { seconds: number; at: number }>();
   private readonly userAgentTag: string;
@@ -109,6 +113,10 @@ class StoreScan {
 
       await this.walk("desktop", url.toString());
       if (this.opts.mode === "full") await this.walk("mobile", this.origin + "/");
+      if (this.opts.sweep && this.opts.sweep > 0) {
+        // A failed sweep never fails the audit: the main scan already stands on its own.
+        await this.sweepCatalogue(this.opts.sweep).catch((e) => this.log(`sweep failed: ${e instanceof Error ? e.message : e}`));
+      }
     } catch (e) {
       error = this.opts.signal?.aborted ? "The scan took too long and was stopped." : e instanceof Error ? e.message : String(e);
       this.log(`failed: ${error}`);
@@ -162,6 +170,7 @@ class StoreScan {
       findings: rankFindings(this.findings),
       pages: this.pages,
       ...(error ? { error } : {}),
+      ...(this.sweep && !error ? { sweep: this.sweep } : {}),
     };
     const partial = partialCoverage(result);
     if (partial) result.partial = partial;
@@ -671,6 +680,180 @@ class StoreScan {
       this.entity.address ||= e.address;
       this.entity.contact ||= e.contact;
     }
+  }
+
+  // ---- Catalogue sweep (paid audit) ------------------------------------------
+
+  /**
+   * Opens up to `max` product pages spread over the whole catalogue, on desktop, and counts
+   * where each pattern appears. New kinds of finding get a screenshot like any other finding.
+   * Stays on product pages: never adds to cart, never opens checkout.
+   */
+  private async sweepCatalogue(max: number) {
+    const ctx = await this.newContext("desktop");
+    this.openContext = ctx;
+    const tally = new SweepTally();
+    let stopped: string | undefined;
+    try {
+      const { urls, total, atLeast, catPicks, categoryTotal } = await this.listProducts(ctx, max);
+      const ok = (u: string) => this.sameSite(u) && !isCheckoutUrl(u);
+      const picks = planSweep(catPicks.filter((c) => ok(c.url)), urls.filter(ok), max);
+      this.log(`sweep: ${picks.length} of ${total ?? "?"} products, ${categoryTotal} categories`);
+      const page = await ctx.newPage();
+      const dismissed = new Set<string>();
+      for (const { url, category } of picks) {
+        if (this.opts.signal?.aborted) break;
+        if (!this.robots.isAllowed(url)) continue;
+        await this.politeWait();
+        let status = 0;
+        try {
+          const res = await this.gotoWithRetry(page, url);
+          status = res?.status() ?? 0;
+        } catch {
+          tally.failed++;
+          continue;
+        }
+        if (status === 429 || status === 403) {
+          stopped = status === 429 ? "The store asked us to slow down, so we stopped early." : "The store started refusing our visits, so we stopped early.";
+          break;
+        }
+        if (status >= 400) {
+          tally.failed++;
+          continue;
+        }
+        await page.waitForLoadState("load", { timeout: 10_000 }).catch(() => undefined);
+        await sleep(2500);
+        const head = await page.evaluate(() => ({ title: document.title, text: (document.body?.innerText ?? "").replace(/\s+/g, " ").trim() })).catch(() => ({ title: "", text: "" }));
+        if (looksLikeBlockPage(head.title, head.text)) {
+          stopped = "The store showed a bot-protection page, so we stopped early.";
+          break;
+        }
+        const sig = await collectSignals(page, "product").catch(() => null);
+        if (!sig) {
+          tally.failed++;
+          continue;
+        }
+        const found = sweepKindsOf(sig);
+        const sources = await this.sourcesFor(page, found);
+        tally.add(page.url(), found, sources, category);
+        // Anything not yet in the report becomes a finding with its own screenshot.
+        const drafts = findingsFromSignals(sig, { page: "product", viewport: "desktop", url: page.url() }).filter((d) => !d.modal && this.accept(d));
+        if (drafts.length) {
+          await this.dismissPopups(page, sig.modals, dismissed);
+          for (const d of drafts) await this.record(page, d, "product", "desktop");
+        }
+      }
+      this.sweep = tally.summary(total, atLeast, stopped, categoryTotal || undefined);
+    } finally {
+      this.openContext = null;
+      await ctx.close().catch(() => undefined);
+    }
+  }
+
+  /** Every product address the store lists: Shopify's public product list, else the sitemap. */
+  private async listProducts(
+    ctx: BrowserContext,
+    max: number,
+  ): Promise<{ urls: string[]; total: number | null; atLeast: boolean; catPicks: { url: string; category: string }[]; categoryTotal: number }> {
+    const get = async (u: string) => {
+      if (!this.robots.isAllowed(u)) return null;
+      await this.politeWait();
+      return ctx.request
+        .get(u, { timeout: 20_000, maxRedirects: 3 })
+        .then(async (r) => (r.ok() ? r.text() : null))
+        .catch(() => null);
+    };
+    if (this.platform === "shopify") {
+      const handles: string[] = [];
+      let full = false;
+      for (let p = 1; p <= 4; p++) {
+        const body = await get(`${this.origin}/products.json?limit=250&page=${p}`);
+        if (!body) break;
+        let list: { handle: string }[] = [];
+        try {
+          list = (JSON.parse(body) as { products: { handle: string }[] }).products ?? [];
+        } catch {
+          break;
+        }
+        handles.push(...list.map((x) => x.handle).filter((h) => !/gift[-_ ]?card|e-?gift|voucher/i.test(h)));
+        full = list.length === 250;
+        if (!full) break;
+      }
+      if (handles.length) {
+        // One product from each category (collection), so the report can speak for every category.
+        const catPicks: { url: string; category: string }[] = [];
+        let categoryTotal = 0;
+        const cbody = await get(`${this.origin}/collections.json?limit=250`);
+        let cols: { handle: string; title: string }[] = [];
+        try {
+          cols = cbody ? ((JSON.parse(cbody) as { collections: { handle: string; title: string }[] }).collections ?? []) : [];
+        } catch {
+          cols = [];
+        }
+        cols = cols.filter((c) => !NOT_A_CATEGORY.test(c.handle));
+        categoryTotal = cols.length;
+        const taken = new Set<string>();
+        for (const c of cols.slice(0, Math.min(40, max))) {
+          const body = await get(`${this.origin}/collections/${c.handle}/products.json?limit=5`);
+          if (!body) continue;
+          try {
+            const ps = (JSON.parse(body) as { products: { handle: string }[] }).products ?? [];
+            const pick = ps.find((p) => !taken.has(p.handle) && !/gift[-_ ]?card|e-?gift|voucher/i.test(p.handle));
+            if (pick) {
+              taken.add(pick.handle);
+              catPicks.push({ url: `${this.origin}/products/${pick.handle}`, category: c.title || c.handle });
+            }
+          } catch {
+            /* skip this category */
+          }
+        }
+        return { urls: handles.map((h) => `${this.origin}/products/${h}`), total: handles.length, atLeast: full, catPicks, categoryTotal };
+      }
+    }
+    const index = await get(`${this.origin}/sitemap.xml`);
+    if (!index) return { urls: [], total: null, atLeast: false, catPicks: [], categoryTotal: 0 };
+    let locs = locsFrom(index);
+    const children = locs.filter((l) => /sitemap/i.test(l) && /product/i.test(l)).slice(0, 6);
+    if (children.length) {
+      locs = [];
+      for (const c of children) locs.push(...locsFrom((await get(c)) ?? ""));
+    }
+    const products = [...new Set(locs.filter((l) => /\/products?\/|-p-?\d+|\/p\//i.test(new URL(l, this.origin).pathname)))];
+    return { urls: products, total: products.length || null, atLeast: false, catPicks: [], categoryTotal: 0 };
+  }
+
+  /** Class names, ids and app-script names around each marked element: the likely app or theme feature behind it. */
+  private async sourcesFor(page: Page, found: { kind: SweepKind; mark?: string }[]): Promise<Partial<Record<SweepKind, string[]>>> {
+    const marked = found.filter((f) => f.mark);
+    if (!marked.length) return {};
+    const raw = await page
+      .evaluate(
+        ({ marks, hint }) => {
+          const re = new RegExp(hint, "i");
+          const apps = [...document.querySelectorAll("script[src]")]
+            .map((s) => (s as HTMLScriptElement).src)
+            .map((u) => /\/extensions\/[^/]+\/([a-z0-9-]+?)-\d+\//i.exec(u)?.[1] ?? null)
+            .filter((x): x is string => !!x);
+          const out: Record<string, string[]> = {};
+          for (const m of marks) {
+            const el = document.querySelector(`[data-na-mark="${m}"]`);
+            const tokens: string[] = [];
+            for (let n: Element | null = el, d = 0; n && d < 8; n = n.parentElement, d++) {
+              for (const t of [n.id, ...(typeof n.className === "string" ? n.className.split(/\s+/) : [])]) {
+                if (t && t.length < 50 && re.test(t) && !tokens.includes(t)) tokens.push(t);
+              }
+            }
+            const rel = apps.filter((a) => re.test(a));
+            out[m] = [...tokens.slice(0, 2), ...rel.slice(0, 2).map((a) => `app: ${a}`)];
+          }
+          return out;
+        },
+        { marks: marked.map((f) => f.mark!), hint: SOURCE_HINT.source },
+      )
+      .catch(() => ({}) as Record<string, string[]>);
+    const res: Partial<Record<SweepKind, string[]>> = {};
+    for (const f of marked) res[f.kind] = raw[f.mark!] ?? [];
+    return res;
   }
 
   // ---- Cart -----------------------------------------------------------------

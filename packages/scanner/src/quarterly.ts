@@ -60,7 +60,7 @@ export async function runQuarterly(o: QuarterlyOptions) {
     }
     const store = o.db.storeById(d.storeId)!;
     const out = join(o.dataDir, "quarterly", `${d.host}-${new Date().toISOString().slice(0, 10)}`);
-    const r = await scanStore(`https://${d.host}`, { mode: "full", outDir: out, browser: o.browser, botInfoUrl: o.botInfoUrl, log: o.log });
+    const r = await scanStore(`https://${d.host}`, { mode: "full", outDir: out, browser: o.browser, botInfoUrl: o.botInfoUrl, sweep: 100, log: o.log });
     if (r.error) {
       // No audit row: the store stays due and is retried on the next run.
       o.log(`${d.host}: scan failed (${r.error}); will retry tomorrow`);
