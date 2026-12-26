@@ -69,8 +69,8 @@ export interface CheckResult {
   /** Why it was not checked, or a short note on what was checked. */
   note?: string;
   /**
-   * For a "review" check only: the store looked at the items, kept them, and gave this
-   * reason (recorded by the reviewer), e.g. "gift-wrap fee is shown before purchase".
+   * For a "review" check only: the reviewer examined the items, agrees they are not dark
+   * patterns, and gives this reason (with evidence), e.g. "gift-wrap fee is shown before purchase".
    * The check stays "review" so its findings still show, but it no longer counts as open.
    */
   resolution?: string;

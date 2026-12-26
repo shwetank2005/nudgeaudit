@@ -20,6 +20,11 @@
     }
   },
   "reviewed": {
-    "false_urgency": "Low-stock labels come from live Shopify inventory; the store keeps a stock report screenshot for each audit."
+    "false_urgency": {
+      "reason": "Low-stock labels match live Shopify inventory; reviewer compared them with the store's stock report.",
+      "evidence": [
+        "manual/stock-report.png"
+      ]
+    }
   }
 }

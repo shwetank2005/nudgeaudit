@@ -241,7 +241,7 @@ function adviceFor(f: ReportItem): string {
   return info.fix;
 }
 
-/** The store's reason for keeping a "review" item, if it gave one. */
+/** The reviewer's reason for agreeing a "review" item is not a dark pattern, if given. */
 function resolutionOf(r: ScanResult, f: ReportItem): string | undefined {
   if (f.severity !== "review") return undefined;
   return r.checks.find((c) => c.check === f.check)?.resolution;
@@ -306,7 +306,7 @@ function checkRow(c: CheckResult, i: number | null, items: ReportItem[]) {
   if (what.length > 120) what = `${what.slice(0, 117).replace(/\s+\S*$/, "")}…`;
   if (f && more > 0) what += ` (+${more} more)`;
   const tag = c.resolution
-    ? `<br><span class="muted" style="font-size:7.5pt">Reviewed and kept by the store</span>`
+    ? `<br><span class="muted" style="font-size:7.5pt">Reviewer agreed: not a dark pattern</span>`
     : c.method && c.method !== "scan" ? `<br><span class="muted" style="font-size:7.5pt">${METHOD_TAG[c.method]}</span>` : "";
   return `<tr>${i === null ? "" : `<td class="n">${i}</td>`}<td>${esc(c.name)}</td><td>${esc(what)}${tag}</td><td class="s">${pill(c)}</td></tr>`;
 }
@@ -396,7 +396,7 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
     <div><dt>${info.kind === "duty" ? "What the rule requires" : "What this pattern is"}</dt><dd>${esc(info.description)}</dd><dt>Reference</dt><dd>${id}-${String(i + 1).padStart(2, "0")}</dd></div>
   </dl>
   <div class="rule"><b>Rule.</b> ${esc(legalText(f.check))}.</div>
-  ${kept ? `<div class="fixbox"><h3>Reviewed and kept by the store</h3><p>${esc(kept)}</p></div>` : `<div class="fixbox"><h3>${f.severity === "fix" || !f.url ? "How to fix it" : "What to do"}</h3><p>${f.severity === "fix" || !f.url ? esc(adviceFor(f)) : `Check whether this is accurate. If it is, keep a record that proves it (${esc(PROOF[f.check] ?? "for example, screenshots or data behind the claim")}). If it is not: ${esc(adviceFor(f).charAt(0).toLowerCase() + adviceFor(f).slice(1))}`} Then ask for a re-scan; a passed re-scan closes this finding.</p></div>`}
+  ${kept ? `<div class="fixbox"><h3>Reviewer agreed this is not a dark pattern</h3><p>${esc(kept)}</p></div>` : `<div class="fixbox"><h3>${f.severity === "fix" || !f.url ? "How to fix it" : "What to do"}</h3><p>${f.severity === "fix" || !f.url ? esc(adviceFor(f)) : `Check whether this is accurate. If it is, keep a record that proves it (${esc(PROOF[f.check] ?? "for example, screenshots or data behind the claim")}). If it is not: ${esc(adviceFor(f).charAt(0).toLowerCase() + adviceFor(f).slice(1))}`} Then ask for a re-scan; a passed re-scan closes this finding.</p></div>`}
   ${foot(3 + i, total)}
 </section>`;
     }),
@@ -461,7 +461,7 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
 /**
  * One place that decides what a statement may say, for the certificate and the public verify page.
  * draft: not issuable yet. declares: the store's "does not use any" line may be printed, which
- * needs a final statement with every review item fixed or closed with the store's reason.
+ * needs a final statement with every review item fixed or closed by the reviewer (agrees it is not a dark pattern, with evidence).
  */
 export function statementState(r: ScanResult, businessName?: string | null) {
   const open = findingCounts(r).fix;
@@ -482,7 +482,7 @@ export function statementState(r: ScanResult, businessName?: string | null) {
   const result = draft
     ? `Not yet issuable: ${reasons.join("; ")}.`
     : openReview
-      ? `No “fix now” findings. ${plural(openReview, "check has", "checks have")} items the store has not yet reviewed, so the statement does not declare the site free of dark patterns.`
+      ? `No “fix now” findings. ${plural(openReview, "check has", "checks have")} items not yet cleared by a re-scan or the reviewer, so the statement does not declare the site free of dark patterns.`
       : closed
         ? `No open findings. ${plural(closed, "check had", "checks had")} items that the store reviewed and kept, with its reasons in the report.`
         : "No open findings on the pages tested.";

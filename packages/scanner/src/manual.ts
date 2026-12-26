@@ -12,7 +12,8 @@
  * - Basket sneaking and drip pricing are seen only up to the cart. They stay passed only
  *   with the store's signed answer that checkout adds nothing new; "yes" makes drip pricing
  *   a review item, and no answer leaves both "not checked".
- * - A "review" check closes only with the store's written reason, recorded by the reviewer.
+ * - A "review" check closes only when the reviewer agrees it is not a dark pattern, with a
+ *   reason and an evidence file. The store's word alone never closes one.
  */
 import { access } from "node:fs/promises";
 import { join } from "node:path";
@@ -46,11 +47,12 @@ export interface ManualInput {
   questionnaire?: Questionnaire;
   checks?: Partial<Record<CheckId, ManualCheck>>;
   /**
-   * "Review" checks the store looked at and keeps, with its reason, e.g.
-   * { "false_urgency": "Stock labels come from live Shopify inventory; screenshot of the stock report kept." }.
+   * "Review" checks the reviewer has examined and agrees are not dark patterns, e.g.
+   * { "false_urgency": { "reason": "Stock labels match live Shopify inventory (report checked).", "evidence": ["manual/stock.png"] } }.
+   * The store's word alone never closes one: the reviewer must agree and attach evidence.
    * Only for checks the scan marked "review", never "fix".
    */
-  reviewed?: Partial<Record<CheckId, string>>;
+  reviewed?: Partial<Record<CheckId, { reason: string; evidence: string[] }>>;
 }
 
 /** Checks the scan passes from the cart alone; checkout itself is never entered. */
@@ -131,14 +133,19 @@ export async function applyManualChecks(r: ScanResult, input: ManualInput, scanD
     checks.push(c);
   }
 
-  for (const [id, reason] of Object.entries(input.reviewed ?? {}) as [CheckId, string][]) {
+  for (const [id, entry] of Object.entries(input.reviewed ?? {}) as [CheckId, { reason?: unknown; evidence?: unknown }][]) {
     const i = checks.findIndex((c) => c.check === id);
     const c = checks[i];
     const name = CHECK_BY_ID[id]?.name ?? id;
+    const reason = typeof entry?.reason === "string" ? entry.reason.trim() : "";
+    const evidence = Array.isArray(entry?.evidence) ? entry.evidence.map(String) : [];
+    const missing = (await Promise.all(evidence.map(async (e) => ((await exists(scanDir, e)) ? null : e)))).filter(Boolean);
     if (!c) rejected.push(`${name}: unknown check.`);
-    else if (c.status !== "review") rejected.push(`${name}: only a "review" check can be closed with a reason (this one is "${c.status}").`);
-    else if (String(reason ?? "").trim().length < MIN_REASON) rejected.push(`${name}: the reason must say why the store keeps it (at least ${MIN_REASON} characters).`);
-    else checks[i] = { ...c, resolution: String(reason).trim() };
+    else if (c.status !== "review") rejected.push(`${name}: only a "review" check can be closed (this one is "${c.status}").`);
+    else if (reason.length < MIN_REASON) rejected.push(`${name}: say why the reviewer agrees it is not a dark pattern (at least ${MIN_REASON} characters).`);
+    else if (!evidence.length) rejected.push(`${name}: closing a review item needs the reviewer's evidence file.`);
+    else if (missing.length) rejected.push(`${name}: evidence file not found: ${missing.join(", ")}.`);
+    else checks[i] = { ...c, resolution: reason, evidence: [...(c.evidence ?? []), ...evidence] };
   }
 
   const checkoutDeclared = signed && q.checkoutAddsCharges === false;

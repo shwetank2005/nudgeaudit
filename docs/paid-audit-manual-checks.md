@@ -18,7 +18,7 @@ self-audit statement has no "not checked" rows.
 - A manual "pass" cannot override an issue the scan found. That needs a re-scan.
 - Anything left uncovered stays "not checked", and the statement stays **DRAFT · NOT YET ISSUABLE**.
 - **Checkout.** We never enter checkout, so basket sneaking and drip pricing are seen only up to the cart. They stay passed only with the store's signed "No" to question 4 below. A "Yes" makes drip pricing a review item; no answer leaves both "not checked".
-- **Review items.** A "review" check closes only with the store's reason for keeping it, recorded by the reviewer under `reviewed` in `manual-checks.json` (at least 20 characters, e.g. `"false_urgency": "Stock labels come from live Shopify inventory; stock report screenshot kept."`). The reason prints on that finding's page. Never use it for a "fix" check.
+- **Review items.** A "review" check closes only when the **reviewer agrees it is not a dark pattern**, with a reason (at least 20 characters) and an evidence file, under `reviewed` in `manual-checks.json`, e.g. `"false_urgency": { "reason": "Stock labels match live inventory; stock report checked.", "evidence": ["manual/stock.png"] }`. The store's word alone never closes one. The reason prints on that finding's page. Never for a "fix" check: that needs a re-scan.
 - **The bold declaration** ("does not use any of the dark patterns listed in Annexure 1") prints only on a final statement with no open review items.
 - A final statement also needs pages tested on **desktop and mobile**, and the store's **legal name**.
 
