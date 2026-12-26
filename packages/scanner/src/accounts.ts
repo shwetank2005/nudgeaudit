@@ -33,6 +33,7 @@ export interface StoreQuestionnaire extends Questionnaire {
   offersFreeTrials: boolean;
   hasAutoRenewal: boolean;
   runsAds: boolean;
+  checkoutAddsCharges: boolean;
   adLinks: string[];
   confirmed: true;
 }
@@ -250,14 +251,14 @@ async function fetchHome(host: string): Promise<string | null> {
 
 function parseQuestionnaire(b: unknown): StoreQuestionnaire | string {
   const q = (b ?? {}) as Record<string, unknown>;
-  for (const k of ["sellsSubscriptions", "offersFreeTrials", "hasAutoRenewal", "runsAds"]) if (typeof q[k] !== "boolean") return `Answer every question (${k}).`;
+  for (const k of ["sellsSubscriptions", "offersFreeTrials", "hasAutoRenewal", "runsAds", "checkoutAddsCharges"]) if (typeof q[k] !== "boolean") return `Answer every question (${k}).`;
   const signedBy = String(q.signedBy ?? "").trim();
   if (signedBy.length < 3 || signedBy.length > 120 || !signedBy.includes(",")) return "Enter the signer's name and designation, for example “Asha Rao, Director”.";
   if (q.confirmed !== true) return "Tick the box to confirm the answers are true.";
   const adLinks = Array.isArray(q.adLinks) ? q.adLinks.map((x) => String(x).trim()).filter(Boolean) : [];
   if (adLinks.length > 5 || adLinks.some((l) => !/^https:\/\/\S+$/.test(l) || l.length > 500)) return "Ad links must be up to 5 https:// links.";
   if (q.runsAds === true && adLinks.length === 0) return "Add at least one link to a current ad or offer.";
-  return { signedBy, sellsSubscriptions: q.sellsSubscriptions as boolean, offersFreeTrials: q.offersFreeTrials as boolean, hasAutoRenewal: q.hasAutoRenewal as boolean, runsAds: q.runsAds as boolean, adLinks, confirmed: true };
+  return { signedBy, sellsSubscriptions: q.sellsSubscriptions as boolean, offersFreeTrials: q.offersFreeTrials as boolean, hasAutoRenewal: q.hasAutoRenewal as boolean, runsAds: q.runsAds as boolean, checkoutAddsCharges: q.checkoutAddsCharges as boolean, adLinks, confirmed: true };
 }
 
 export interface AccountRouteOptions {
@@ -545,7 +546,7 @@ export async function deliverAudit(db: AccountDb, dataDir: string, auditId: stri
     const r = JSON.parse(await readFile(join(scanDir, "result.json"), "utf8")) as ScanResult;
     const bare = (h: string) => h.toLowerCase().replace(/^www\./, "");
     if (bare(r.host) !== bare(store.host)) throw new Error(`These files are for ${r.host}, but audit ${auditId} is for ${store.host}. Nothing was delivered.`);
-    statement = statementSummary(r);
+    statement = statementSummary(r, store.business_name);
   }
   const out = join(dataDir, "audits", auditId);
   await mkdir(out, { recursive: true });
@@ -581,7 +582,7 @@ export async function verifyStatement(db: AccountDb, dataDir: string, reportId: 
   let sum: StatementSummary | null = a.statement_json ? (JSON.parse(a.statement_json) as StatementSummary) : null;
   if (!sum) {
     const p = join(dataDir, "audits", a.id, "result.json");
-    if (existsSync(p)) sum = statementSummary(JSON.parse(await readFile(p, "utf8")) as ScanResult);
+    if (existsSync(p)) sum = statementSummary(JSON.parse(await readFile(p, "utf8")) as ScanResult, a.business_name);
   }
   const auditDate = sum?.auditDate ?? a.delivered_at!;
   const validUntil = new Date(new Date(auditDate).getTime() + STATEMENT_VALID_MS).toISOString();

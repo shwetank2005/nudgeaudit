@@ -13,6 +13,7 @@ type Questionnaire = {
   offersFreeTrials: boolean;
   hasAutoRenewal: boolean;
   runsAds: boolean;
+  checkoutAddsCharges?: boolean;
   adLinks: string[];
   signedBy: string;
 };
@@ -428,6 +429,7 @@ function QuestionnaireForm({ auditId, initial, onSaved }: { auditId: string; ini
   const [trials, setTrials] = useState<boolean | null>(initial?.offersFreeTrials ?? null);
   const [renew, setRenew] = useState<boolean | null>(initial?.hasAutoRenewal ?? null);
   const [ads, setAds] = useState<boolean | null>(initial?.runsAds ?? null);
+  const [checkout, setCheckout] = useState<boolean | null>(initial?.checkoutAddsCharges ?? null);
   const [links, setLinks] = useState((initial?.adLinks ?? []).join("\n"));
   const [signedBy, setSignedBy] = useState(initial?.signedBy ?? "");
   const [confirmed, setConfirmed] = useState(false);
@@ -445,6 +447,7 @@ function QuestionnaireForm({ auditId, initial, onSaved }: { auditId: string; ini
           offersFreeTrials: trials,
           hasAutoRenewal: renew,
           runsAds: ads,
+          checkoutAddsCharges: checkout,
           adLinks: links.split(/\s+/).filter(Boolean),
           signedBy,
           confirmed,
@@ -457,6 +460,12 @@ function QuestionnaireForm({ auditId, initial, onSaved }: { auditId: string; ini
       <YesNo name="subs" label="Do you sell any subscription, membership or auto-replenish plan?" value={subs} onChange={setSubs} />
       <YesNo name="trials" label="Do you offer free trials?" value={trials} onChange={setTrials} />
       <YesNo name="renew" label="Do any of your plans renew automatically?" value={renew} onChange={setRenew} />
+      <YesNo
+        name="checkout"
+        label="Does your checkout add any fee, charge or item that the shopper has not already seen in the cart? (For example a COD, platform or convenience fee, or a pre-ticked add-on.) We never enter your checkout, so the statement quotes your answer."
+        value={checkout}
+        onChange={setCheckout}
+      />
       <YesNo name="ads" label="Do you run paid ads or offers that link to your store?" value={ads} onChange={setAds} />
       {ads && (
         <div className="py-3">

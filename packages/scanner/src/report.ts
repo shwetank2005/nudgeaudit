@@ -241,6 +241,12 @@ function adviceFor(f: ReportItem): string {
   return info.fix;
 }
 
+/** The store's reason for keeping a "review" item, if it gave one. */
+function resolutionOf(r: ScanResult, f: ReportItem): string | undefined {
+  if (f.severity !== "review") return undefined;
+  return r.checks.find((c) => c.check === f.check)?.resolution;
+}
+
 /** Findings are individual things we saw; checks are the 17 rows. Keep the two counts apart in all wording. */
 function findingCounts(r: ScanResult) {
   const items = reportItems(r);
@@ -299,7 +305,9 @@ function checkRow(c: CheckResult, i: number | null, items: ReportItem[]) {
     : (c.note ?? (c.status === "pass" ? "None seen on the pages we tested." : (CHECK_BY_ID[c.check].publicScanLimit ?? CHECK_BY_ID[c.check].description)));
   if (what.length > 120) what = `${what.slice(0, 117).replace(/\s+\S*$/, "")}…`;
   if (f && more > 0) what += ` (+${more} more)`;
-  const tag = c.method && c.method !== "scan" ? `<br><span class="muted" style="font-size:7.5pt">${METHOD_TAG[c.method]}</span>` : "";
+  const tag = c.resolution
+    ? `<br><span class="muted" style="font-size:7.5pt">Reviewed and kept by the store</span>`
+    : c.method && c.method !== "scan" ? `<br><span class="muted" style="font-size:7.5pt">${METHOD_TAG[c.method]}</span>` : "";
   return `<tr>${i === null ? "" : `<td class="n">${i}</td>`}<td>${esc(c.name)}</td><td>${esc(what)}${tag}</td><td class="s">${pill(c)}</td></tr>`;
 }
 
@@ -373,6 +381,7 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
       const info = CHECK_BY_ID[f.check];
       const img = await imgData(outDir, f.screenshot);
       const sev = f.severity === "fix" ? "Fix now" : "Review";
+      const kept = resolutionOf(r, f);
       return `
 <section class="page">
   ${head(r, id)}
@@ -387,7 +396,7 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
     <div><dt>${info.kind === "duty" ? "What the rule requires" : "What this pattern is"}</dt><dd>${esc(info.description)}</dd><dt>Reference</dt><dd>${id}-${String(i + 1).padStart(2, "0")}</dd></div>
   </dl>
   <div class="rule"><b>Rule.</b> ${esc(legalText(f.check))}.</div>
-  <div class="fixbox"><h3>${f.severity === "fix" || !f.url ? "How to fix it" : "What to do"}</h3><p>${f.severity === "fix" || !f.url ? esc(adviceFor(f)) : `Check whether this is accurate. If it is, keep a record that proves it (${esc(PROOF[f.check] ?? "for example, screenshots or data behind the claim")}). If it is not: ${esc(adviceFor(f).charAt(0).toLowerCase() + adviceFor(f).slice(1))}`} Then ask for a re-scan; a passed re-scan closes this finding.</p></div>
+  ${kept ? `<div class="fixbox"><h3>Reviewed and kept by the store</h3><p>${esc(kept)}</p></div>` : `<div class="fixbox"><h3>${f.severity === "fix" || !f.url ? "How to fix it" : "What to do"}</h3><p>${f.severity === "fix" || !f.url ? esc(adviceFor(f)) : `Check whether this is accurate. If it is, keep a record that proves it (${esc(PROOF[f.check] ?? "for example, screenshots or data behind the claim")}). If it is not: ${esc(adviceFor(f).charAt(0).toLowerCase() + adviceFor(f).slice(1))}`} Then ask for a re-scan; a passed re-scan closes this finding.</p></div>`}
   ${foot(3 + i, total)}
 </section>`;
     }),
@@ -449,30 +458,51 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
   );
 }
 
+/**
+ * One place that decides what a statement may say, for the certificate and the public verify page.
+ * draft: not issuable yet. declares: the store's "does not use any" line may be printed, which
+ * needs a final statement with every review item fixed or closed with the store's reason.
+ */
+export function statementState(r: ScanResult, businessName?: string | null) {
+  const open = findingCounts(r).fix;
+  const uncovered = r.counts.not_checked;
+  const mobile = r.pages.some((p) => p.ok && p.viewport === "mobile");
+  const desktop = r.pages.some((p) => p.ok && p.viewport === "desktop");
+  const named = !!businessName?.trim();
+  const reasons = [
+    open ? `${plural(open, "open finding", "open findings")} to fix (needs a passed re-scan)` : "",
+    uncovered ? `${plural(uncovered, "check", "checks")} not yet covered (needs the store questionnaire and reviewer tests)` : "",
+    !mobile || !desktop ? `${!mobile ? "mobile" : "desktop"} pages not tested (needs a re-scan)` : "",
+    !named ? "the store's legal name is missing" : "",
+  ].filter(Boolean);
+  const draft = reasons.length > 0;
+  const review = r.checks.filter((c) => c.status === "review");
+  const openReview = review.filter((c) => !c.resolution).length;
+  const closed = review.length - openReview;
+  const result = draft
+    ? `Not yet issuable: ${reasons.join("; ")}.`
+    : openReview
+      ? `No “fix now” findings. ${plural(openReview, "check has", "checks have")} items the store has not yet reviewed, so the statement does not declare the site free of dark patterns.`
+      : closed
+        ? `No open findings. ${plural(closed, "check had", "checks had")} items that the store reviewed and kept, with its reasons in the report.`
+        : "No open findings on the pages tested.";
+  return { draft, declares: !draft && openReview === 0, reasons, result, openReview, closed };
+}
+
 export function renderCertificateHtml(r: ScanResult, o: ReportOptions = {}): string {
   const id = reportId(r);
   const scope = scopeText(r);
-  const open = findingCounts(r).fix;
-  const uncovered = r.counts.not_checked;
-  const draft = open > 0 || uncovered > 0;
+  const { draft, declares, result } = statementState(r, o.businessName);
   const reviewer = r.reviewedBy ?? o.reviewedBy;
   const site = (o.siteUrl ?? "https://nudgeaudit.in").replace(/\/$/, "");
   const owner = o.businessName ? esc(o.businessName) : "The owner of this store";
-  const reasons = [
-    open ? `${open} open ${open === 1 ? "finding" : "findings"} to fix (needs a passed re-scan)` : "",
-    uncovered ? `${uncovered} ${uncovered === 1 ? "check" : "checks"} not yet covered (needs the store questionnaire and reviewer tests)` : "",
-  ].filter(Boolean);
-  const result = draft
-    ? `Not yet issuable: ${reasons.join("; ")}.`
-    : r.counts.review
-      ? `No “fix now” findings. ${r.counts.review} ${r.counts.review === 1 ? "check has" : "checks have"} items for the store to review.`
-      : "No open findings on the pages tested.";
+  const checkout = r.checkoutDeclared ? "Checkout: the store's signed answer that it adds nothing not shown in the cart; not tested by NudgeAudit. Payment not tested." : "Checkout and payment not tested.";
   return markSample(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Self-audit statement ${id} · ${esc(r.host)}</title><style>${CSS}
 .cert { border: 1px solid var(--line); border-radius: 5mm; padding: 7mm 9mm; position: relative; margin-top: 6mm; }
 .cert dl { display: grid; grid-template-columns: 44mm 1fr; gap: 1.8mm 6mm; font-size: 9.5pt; margin: 5mm 0 0; }
 .cert dt { color: var(--muted); }
 .cert dd { margin: 0; }
-.sign { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; margin-top: 9mm; font-size: 9pt; color: var(--muted); }
+.sign { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; margin-top: 7mm; font-size: 9pt; color: var(--muted); }
 .sign div { border-top: 1px solid var(--ink); padding-top: 2mm; }
 .wm { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .wm span { transform: rotate(-28deg); font-size: 70pt; font-weight: 800; letter-spacing: .1em; color: rgba(180,83,9,.08); }
@@ -485,11 +515,11 @@ export function renderCertificateHtml(r: ScanResult, o: ReportOptions = {}): str
   <p class="muted" style="margin:0">Statement ${id}</p>
   <p style="margin:3mm 0 0;font-size:9.5pt;font-weight:600">Self-declaration by the store. Not issued, approved or endorsed by any government authority.</p>
   <div class="cert">
-    <p style="max-width:125mm;margin:0;font-size:10.5pt">${owner} declares that it has carried out its own self-audit of ${esc(r.host)} for the dark patterns listed in Annexure 1 of the CCPA Guidelines for Prevention and Regulation of Dark Patterns, 2023, as Rule 4(15) of the Consumer Protection (E-Commerce) Rules, 2020 (as amended in 2026) requires. NudgeAudit supplied the evidence; it did not certify the result.</p>
-    ${draft ? "" : `<p style="max-width:125mm;margin:3mm 0 0;font-size:10.5pt;font-weight:600">Based on this self-audit, ${owner} declares that, on the audit date, ${esc(r.host)} does not use any of the dark patterns listed in Annexure 1, for the scope below.</p>`}
+    <p style="max-width:150mm;margin:0;font-size:10.5pt">${owner} declares that it has carried out its own self-audit of ${esc(r.host)} for the dark patterns listed in Annexure 1 of the CCPA Guidelines for Prevention and Regulation of Dark Patterns, 2023, as Rule 4(15) of the Consumer Protection (E-Commerce) Rules, 2020 (as amended in 2026) requires. NudgeAudit supplied the evidence; it did not certify the result.</p>
+    ${!declares ? "" : `<p style="max-width:150mm;margin:3mm 0 0;font-size:10.5pt;font-weight:600">Based on this self-audit, ${owner} declares that, on the audit date, ${esc(r.host)} does not use any of the dark patterns listed in Annexure 1, for the scope below.</p>`}
     <dl>
       <dt>Audit date</dt><dd>${istDate(r.finishedAt)}</dd>
-      <dt>Scope</dt><dd>Website ${esc(r.host)}: ${esc(scope.pages)} pages; ${scope.devices}. Checkout and payment not tested.</dd>
+      <dt>Scope</dt><dd>Website ${esc(r.host)}: ${esc(scope.pages)} pages; ${scope.devices}. ${checkout}</dd>
       <dt>Method</dt><dd>Automated shopper walk-through with screenshot evidence; 13 patterns plus 4 related duties. ${reviewer ? `Reviewed by ${esc(reviewer)}.` : "Not yet reviewed by a person."}${r.declaredBy ? ` Store questionnaire signed by ${esc(r.declaredBy)}.` : ""}</dd>
       <dt>Result</dt><dd>${esc(result)}</dd>
       <dt>Verify</dt><dd>${esc(site.replace(/^https?:\/\//, ""))}/v/${id} (valid only for this website and date; check its current status here)</dd>
@@ -500,7 +530,7 @@ export function renderCertificateHtml(r: ScanResult, o: ReportOptions = {}): str
   <h3 class="section-gap">What this statement does and does not say</h3>
   <ul class="limits">
     <li>It is the store's own declaration about its self-audit, with evidence gathered by NudgeAudit on the date above, for the pages and devices listed. The store is responsible for its accuracy.</li>
-    <li>It does not cover mobile apps, marketplace listings, emails, ads, logged-in areas, or checkout and payment steps.</li>
+    <li>It does not cover mobile apps, marketplace listings, emails, ads, logged-in areas, or payment steps.${r.checkoutDeclared ? " Checkout is covered only by the store's own signed answer." : " It does not cover checkout."}</li>
     <li>It is not legal advice, a government certification, or a guarantee of compliance. NudgeAudit is a private service, not affiliated with, approved or endorsed by the CCPA or any government body.</li>
   </ul>
   ${foot(1, 1)}
@@ -519,16 +549,11 @@ export interface StatementSummary {
   reviewed: boolean;
 }
 
-export function statementSummary(r: ScanResult): StatementSummary {
+export function statementSummary(r: ScanResult, businessName?: string | null): StatementSummary {
   const scope = scopeText(r);
-  const open = findingCounts(r).fix;
-  const uncovered = r.counts.not_checked;
-  const draft = open > 0 || uncovered > 0;
-  const result = draft
-    ? [open ? plural(open, "open finding to fix", "open findings to fix") : "", uncovered ? plural(uncovered, "check not yet covered", "checks not yet covered") : ""].filter(Boolean).join("; ")
-    : r.counts.review
-      ? `No “fix now” findings. ${plural(r.counts.review, "check has", "checks have")} items for the store to review.`
-      : "No open findings on the pages tested.";
+  const st = statementState(r, businessName);
+  const draft = st.draft;
+  const result = draft ? st.reasons.join("; ") : st.result;
   return { reportId: reportId(r), host: r.host, auditDate: r.finishedAt, pages: scope.pages, devices: scope.devices, draft, result, reviewed: !!r.reviewedBy };
 }
 

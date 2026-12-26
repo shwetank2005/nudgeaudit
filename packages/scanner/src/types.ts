@@ -68,6 +68,12 @@ export interface CheckResult {
   evidence?: string[];
   /** Why it was not checked, or a short note on what was checked. */
   note?: string;
+  /**
+   * For a "review" check only: the store looked at the items, kept them, and gave this
+   * reason (recorded by the reviewer), e.g. "gift-wrap fee is shown before purchase".
+   * The check stays "review" so its findings still show, but it no longer counts as open.
+   */
+  resolution?: string;
   findingIds: string[];
 }
 
@@ -100,6 +106,8 @@ export interface ScanResult {
   reviewedBy?: string;
   /** Who signed the store questionnaire, e.g. "Asha Rao, Director". */
   declaredBy?: string;
+  /** The store's signed answer that its checkout adds no fee or item not already shown in the cart. */
+  checkoutDeclared?: boolean;
   /** Set when the scan as a whole failed (site down, blocked, robots disallows home). */
   error?: string;
   /**

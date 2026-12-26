@@ -124,16 +124,36 @@ describe("report", async () => {
     checks: buildChecks([], { pages: new Set(["home", "product", "cart"]), grievanceFound: true, countryOfOriginFound: true, entity: { legalName: true, address: true, contact: true }, addedToCart: true, modalsSeen: 0 }),
     findings: [], pages: [{ kind: "home", viewport: "desktop", url: "https://shop.in/", ok: true }],
   };
+  const both = [...base.pages, { kind: "home" as const, viewport: "mobile" as const, url: "https://shop.in/", ok: true }];
+  const final: ScanResult = { ...base, pages: both, counts: { ...base.counts, fix: 0, not_checked: 0 } };
+  const biz = { businessName: "Shop Pvt Ltd" };
   it("marks the statement as draft while a fix finding is open", () => {
-    expect(renderCertificateHtml(base)).toContain("DRAFT");
-    expect(renderCertificateHtml({ ...base, counts: { ...base.counts, fix: 0 } })).toContain("not yet covered");
-    expect(renderCertificateHtml({ ...base, counts: { ...base.counts, fix: 0, not_checked: 0 } })).not.toContain("DRAFT");
+    expect(renderCertificateHtml(base, biz)).toContain("DRAFT");
+    expect(renderCertificateHtml({ ...base, pages: both, counts: { ...base.counts, fix: 0 } }, biz)).toContain("not yet covered");
+    expect(renderCertificateHtml(final, biz)).not.toContain("DRAFT");
     expect(renderBadgeSvg(base)).toContain("In progress");
   });
+  it("keeps the statement a draft without mobile pages or the store's legal name", () => {
+    expect(renderCertificateHtml({ ...final, pages: base.pages }, biz)).toContain("mobile pages not tested");
+    expect(renderCertificateHtml(final)).toContain("legal name is missing");
+  });
   it("adds the store's 'does not use' declaration only to a final statement", () => {
-    const final = { ...base, counts: { ...base.counts, fix: 0, not_checked: 0 } };
-    expect(renderCertificateHtml(final, { businessName: "Shop Pvt Ltd" })).toContain("Shop Pvt Ltd declares that, on the audit date, shop.in does not use any of the dark patterns");
-    expect(renderCertificateHtml(base)).not.toContain("does not use any of the dark patterns");
+    expect(renderCertificateHtml(final, biz)).toContain("Shop Pvt Ltd declares that, on the audit date, shop.in does not use any of the dark patterns");
+    expect(renderCertificateHtml(base, biz)).not.toContain("does not use any of the dark patterns");
+  });
+  it("leaves out the declaration while a review item is open, and adds it once the store gives its reason", () => {
+    const withReview: ScanResult = { ...final, checks: final.checks.map((c) => (c.check === "nagging" ? { ...c, status: "review" as const } : c)) };
+    const open = renderCertificateHtml(withReview, biz);
+    expect(open).not.toContain("does not use any of the dark patterns");
+    expect(open).toContain("not yet reviewed");
+    const closed: ScanResult = { ...withReview, checks: withReview.checks.map((c) => (c.check === "nagging" ? { ...c, resolution: "Prompt shows once per visit by design; settings screenshot kept." } : c)) };
+    const html = renderCertificateHtml(closed, biz);
+    expect(html).toContain("does not use any of the dark patterns");
+    expect(html).toContain("reviewed and kept");
+  });
+  it("says checkout is covered only by the store's signed answer", () => {
+    expect(renderCertificateHtml(final, biz)).toContain("Checkout and payment not tested.");
+    expect(renderCertificateHtml({ ...final, checkoutDeclared: true }, biz)).toContain("Checkout: the store's signed answer");
   });
   it("says when findings were not reviewed by a person", async () => {
     expect(await renderReportHtml(base, "/nonexistent")).toContain("not yet been reviewed by a person");
@@ -167,6 +187,30 @@ describe("manual checks", async () => {
     expect(rejected).toEqual([]);
     expect(result.counts.not_checked).toBe(0);
     expect(result.checks.find((c) => c.check === "subscription_trap")?.applicable).toBe(false);
+  });
+
+  const cartPass = (id: string) => ({ check: id as never, name: id, status: "pass" as const, note: "Checked the cart after adding one item.", findingIds: [] });
+  const withCart = { ...base, checks: [...base.checks, cartPass("basket_sneaking"), cartPass("drip_pricing")] } as ScanResult;
+  const q = { signedBy: "A, Director", sellsSubscriptions: false, offersFreeTrials: false, hasAutoRenewal: false };
+  it("passes cart-only checks only with the store's signed checkout answer", async () => {
+    const none = await applyManualChecks(withCart, { reviewer: "R", questionnaire: q }, dir);
+    expect(none.result.checks.find((c) => c.check === "drip_pricing")?.status).toBe("not_checked");
+    expect(none.result.checkoutDeclared).toBe(false);
+    const no = await applyManualChecks(withCart, { reviewer: "R", questionnaire: { ...q, checkoutAddsCharges: false } }, dir);
+    expect(no.result.checks.find((c) => c.check === "drip_pricing")?.status).toBe("pass");
+    expect(no.result.checkoutDeclared).toBe(true);
+    const yes = await applyManualChecks(withCart, { reviewer: "R", questionnaire: { ...q, checkoutAddsCharges: true } }, dir);
+    expect(yes.result.checks.find((c) => c.check === "drip_pricing")?.status).toBe("review");
+    expect(yes.result.checks.find((c) => c.check === "basket_sneaking")?.status).toBe("pass");
+  });
+  it("closes a review item only with a real reason, never a fix item", async () => {
+    const r = { ...base, checks: [...base.checks, { ...cartPass("nagging"), status: "review" as const }, { ...cartPass("forced_action"), status: "fix" as const }] } as ScanResult;
+    const { result, rejected } = await applyManualChecks(r, { reviewer: "R", reviewed: { nagging: "Shown once per visit by design; settings screenshot kept.", forced_action: "We like it this way, honestly." } }, dir);
+    expect(result.checks.find((c) => c.check === "nagging")?.resolution).toMatch(/once per visit/);
+    expect(result.checks.find((c) => c.check === "forced_action")?.resolution).toBeUndefined();
+    expect(rejected.some((x) => x.startsWith("Forced action"))).toBe(true);
+    const short = await applyManualChecks(r, { reviewer: "R", reviewed: { nagging: "fine" } }, dir);
+    expect(short.result.checks.find((c) => c.check === "nagging")?.resolution).toBeUndefined();
   });
 
   it("keeps checks uncovered without a signature or evidence", async () => {

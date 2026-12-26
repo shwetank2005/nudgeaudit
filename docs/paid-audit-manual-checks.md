@@ -17,6 +17,10 @@ self-audit statement has no "not checked" rows.
 - A "fix" or "review" result needs a note saying what was seen.
 - A manual "pass" cannot override an issue the scan found. That needs a re-scan.
 - Anything left uncovered stays "not checked", and the statement stays **DRAFT · NOT YET ISSUABLE**.
+- **Checkout.** We never enter checkout, so basket sneaking and drip pricing are seen only up to the cart. They stay passed only with the store's signed "No" to question 4 below. A "Yes" makes drip pricing a review item; no answer leaves both "not checked".
+- **Review items.** A "review" check closes only with the store's reason for keeping it, recorded by the reviewer under `reviewed` in `manual-checks.json` (at least 20 characters, e.g. `"false_urgency": "Stock labels come from live Shopify inventory; stock report screenshot kept."`). The reason prints on that finding's page. Never use it for a "fix" check.
+- **The bold declaration** ("does not use any of the dark patterns listed in Annexure 1") prints only on a final statement with no open review items.
+- A final statement also needs pages tested on **desktop and mobile**, and the store's **legal name**.
 
 ## Store questionnaire
 
@@ -25,9 +29,10 @@ Signed by a director or the person responsible for the website.
 1. Do you sell any subscription, membership or auto-replenish plan? (yes/no)
 2. Do you offer free trials? Do they ask for card or UPI details? (yes/no)
 3. Do any of your plans renew automatically? (yes/no)
-4. Do you run paid ads or offers that link to your store? Share 2-3 current ad links or screenshots.
-5. If you answered yes to 1-3: create a **test customer account** on your store for NudgeAudit, with an active test subscription we can try to cancel. Share it through your NudgeAudit account (never by email or chat). We delete it when the audit is delivered.
-6. Name and designation of the person signing.
+4. Does your checkout add any fee, charge or item that the shopper has not already seen in the cart? (yes/no)
+5. Do you run paid ads or offers that link to your store? Share 2-3 current ad links or screenshots.
+6. If you answered yes to 1-3: create a **test customer account** on your store for NudgeAudit, with an active test subscription we can try to cancel. Share it through your NudgeAudit account (never by email or chat). We delete it when the audit is delivered.
+7. Name and designation of the person signing.
 
 ## Reviewer steps
 
