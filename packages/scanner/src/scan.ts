@@ -158,6 +158,16 @@ class StoreScan {
         this.opts.mode === "full" &&
         [...this.timerFirstSeen.keys()].some((k) => !this.pages.some((p) => p.viewport === "mobile" && p.kind === k && p.ok)),
     });
+    // Say on each countdown finding whether the second-visitor re-check ran.
+    if (this.opts.mode === "full") {
+      for (const f of this.findings) {
+        if (f.check !== "false_urgency" || !/countdown/i.test(f.title) || /restarts/i.test(f.title)) continue;
+        const rechecked = this.pages.some((p) => p.viewport === "mobile" && p.kind === f.page && p.ok);
+        f.evidence += rechecked
+          ? " (Re-checked as a second visitor: no restart was seen.)"
+          : " (The re-check as a second visitor was blocked by the store, so whether it restarts is not covered.)";
+      }
+    }
     const scored = scoreChecks(checks);
     const result: ScanResult = {
       version: 1,
@@ -268,6 +278,11 @@ class StoreScan {
       // Pop-ups and timers usually start a few seconds after load.
       await sleep(firstInContext ? 4000 : 2500);
       await this.nudgeLazyContent(page);
+      // A bot-protection challenge (e.g. Cloudflare's) can load with HTTP 200: that page was blocked, not checked.
+      if (kind !== "home") {
+        const h = await page.evaluate(() => ({ title: document.title, text: (document.body?.innerText ?? "").replace(/\s+/g, " ").trim() })).catch(() => ({ title: "", text: "" }));
+        if (/[?&]__cf_chl|\/cdn-cgi\/challenge-platform/.test(page.url()) || looksLikeBlockPage(h.title, h.text)) throw new Error("bot-protection page");
+      }
       this.pages.push({ kind, viewport, url: page.url(), ok: true });
       this.log(`${viewport} ${kind}: ${page.url()}`);
       return true;

@@ -319,7 +319,7 @@ export async function renderReportHtml(r: ScanResult, outDir: string, o: ReportO
   const id = reportId(r);
   const scope = scopeText(r);
   const findings = reportItems(r);
-  const off = r.sweep && r.sweep.checked > 0 ? 1 : 0;
+  const off = r.sweep ? 1 : 0;
   const total = 3 + off + findings.length + r.checks.filter((c) => c.method === "reviewer_test").length;
   const patterns = r.checks.filter((c) => CHECK_BY_ID[c.check].kind === "pattern");
   const duties = r.checks.filter((c) => CHECK_BY_ID[c.check].kind === "duty");
@@ -477,6 +477,17 @@ function catTable(sw: NonNullable<ScanResult["sweep"]>): string {
 
 function cataloguePage(r: ScanResult, id: string, total: number): string {
   const sw = r.sweep!;
+  if (sw.checked < 5) {
+    return `
+<section class="page">
+  ${head(r, id)}
+  <div class="eyebrow">Across your catalogue</div>
+  <h2>We could not check the rest of your catalogue</h2>
+  <p>This audit includes opening product pages from across your categories. We could open only <b>${sw.checked}</b> extra product page${sw.checked === 1 ? "" : "s"}${sw.stoppedEarly ? `. ${esc(sw.stoppedEarly)}` : "."}</p>
+  <p>So the findings in this report come from the main pages listed at the end, not from your whole store. To complete it, ask whoever runs your site or its security service to allow the NudgeAudit bot (details at nudgeaudit.in/bot), then tell us and we will run the catalogue check again at no extra cost.</p>
+  ${foot(3, total)}
+</section>`;
+  }
   const size = sw.catalogueSize == null ? "an unknown number of products" : `${sw.catalogueSize.toLocaleString("en-IN")}${sw.catalogueAtLeast ? " or more" : ""} products`;
   const seen = (p: (typeof sw.patterns)[number]) =>
     `${p.products} of ${sw.checked} products${sw.categoryTotal && p.categories ? `<br><span class="muted">${p.categories.length} of ${sw.categoriesChecked} categories</span>` : ""}`;
