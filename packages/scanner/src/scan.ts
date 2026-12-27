@@ -708,7 +708,7 @@ class StoreScan {
       for (const { url, category } of picks) {
         if (this.opts.signal?.aborted) break;
         if (Date.now() > deadline) {
-          stopped = `We stopped after ${tally.checked} product pages because the store was loading slowly.`;
+          stopped = `We stopped after ${tally.checked} product pages to keep the scan within its time limit.`;
           break;
         }
         if (!this.robots.isAllowed(url)) continue;
@@ -743,7 +743,7 @@ class StoreScan {
         }
         const found = sweepKindsOf(sig);
         const sources = await this.sourcesFor(page, found);
-        tally.add(page.url(), found, sources, category);
+        tally.add(page.url(), found, sources, category, head.title.split(/\s+[–|-]\s+/)[0]?.trim());
         // Anything not yet in the report becomes a finding with its own screenshot.
         const drafts = findingsFromSignals(sig, { page: "product", viewport: "desktop", url: page.url() }).filter((d) => !d.modal && this.accept(d));
         if (drafts.length) {

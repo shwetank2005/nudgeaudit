@@ -469,7 +469,7 @@ function catTable(sw: NonNullable<ScanResult["sweep"]>): string {
   return `<h3 class="section-gap">Examples by category</h3>
   <table><thead><tr><th>Pattern</th><th>Category</th><th>Example product</th></tr></thead><tbody>
   ${withCats
-    .flatMap((p) => p.categories!.slice(0, per).map((c, i) => `<tr><td>${i === 0 ? esc(SWEEP_LABEL[p.kind]) : ""}</td><td>${esc(c.name)}</td><td style="overflow-wrap:anywhere">${esc(c.url.replace(/^https?:\/\//, "").slice(0, 60))}</td></tr>`))
+    .flatMap((p) => p.categories!.slice(0, per).map((c, i) => `<tr><td>${i === 0 ? esc(SWEEP_LABEL[p.kind]) : ""}</td><td>${esc(c.name)}</td><td style="overflow-wrap:anywhere">${esc(c.title || c.url.replace(/^https?:\/\/[^/]+/, "").slice(0, 60))}</td></tr>`))
     .slice(0, 8)
     .join("")}
   </tbody></table>`;

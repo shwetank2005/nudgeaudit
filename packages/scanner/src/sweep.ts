@@ -72,7 +72,7 @@ export class SweepTally {
   failed = 0;
   private cats = new Set<string>();
 
-  add(url: string, found: { kind: SweepKind; text?: string }[], sources: Partial<Record<SweepKind, string[]>>, category?: string) {
+  add(url: string, found: { kind: SweepKind; text?: string }[], sources: Partial<Record<SweepKind, string[]>>, category?: string, title?: string) {
     this.checked++;
     if (category) this.cats.add(category);
     for (const f of found) {
@@ -80,7 +80,7 @@ export class SweepTally {
       p.products++;
       if (category) {
         p.categories ??= [];
-        if (!p.categories.some((c) => c.name === category)) p.categories.push({ name: category, url });
+        if (!p.categories.some((c) => c.name === category)) p.categories.push({ name: category, url, ...(title ? { title: title.slice(0, 80) } : {}) });
       }
       if (p.examples.length < 3) p.examples.push(url);
       if (!p.sample && f.text) p.sample = f.text.slice(0, 140);

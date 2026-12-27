@@ -124,7 +124,7 @@ export interface SweepPattern {
   /** Page elements or app scripts that likely create it (class names, Shopify app extension names). */
   sources: string[];
   /** Categories (collections) in which it was seen, with one example product each. */
-  categories?: { name: string; url: string }[];
+  categories?: { name: string; url: string; title?: string }[];
 }
 
 export interface SweepSummary {
