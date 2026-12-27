@@ -137,7 +137,9 @@ class StoreScan {
     }
     // A countdown was seen but the second-visitor check (mobile) could not load that page,
     // so we cannot tell whether it restarts. Same treatment: no score until a retry.
-    if (!error && this.opts.mode === "full") {
+    // Paid audits (sweep on) keep their report: the countdown check shows as "not covered" and the reviewer
+    // checks it by hand, which keeps the certificate a draft until then.
+    if (!error && this.opts.mode === "full" && !this.opts.sweep) {
       const missed = [...this.timerFirstSeen.keys()].find(
         // Failed, or never reached because an earlier mobile page failed. Only robots.txt is a fair reason to skip it.
         (k) => !this.pages.some((p) => p.viewport === "mobile" && p.kind === k && (p.ok || p.skippedByRobots)),
@@ -253,7 +255,14 @@ class StoreScan {
     }
     await this.politeWait();
     try {
-      const res = await this.gotoWithRetry(page, url);
+      let res = await this.gotoWithRetry(page, url);
+      // "Slow down": wait well over a minute and try once more before giving up on the page.
+      if (res && res.status() === 429) {
+        this.log(`${viewport} ${kind}: HTTP 429, waiting 90 s`);
+        await sleep(90_000);
+        this.lastNavAt = Date.now();
+        res = await this.gotoWithRetry(page, url);
+      }
       if (res && res.status() >= 400) throw new Error(`HTTP ${res.status()}`);
       await page.waitForLoadState("load", { timeout: 10_000 }).catch(() => undefined);
       // Pop-ups and timers usually start a few seconds after load.

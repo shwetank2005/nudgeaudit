@@ -465,12 +465,12 @@ const CHECK_NOTE: Record<string, string> = {
 function catTable(sw: NonNullable<ScanResult["sweep"]>): string {
   const withCats = sw.patterns.filter((p) => p.categories?.length && !CHECK_KINDS.has(p.kind));
   if (!withCats.length) return "";
-  const per = Math.max(1, Math.floor(8 / withCats.length));
+  const per = Math.max(1, Math.floor(6 / withCats.length));
   return `<h3 class="section-gap">Examples by category</h3>
   <table><thead><tr><th>Pattern</th><th>Category</th><th>Example product</th></tr></thead><tbody>
   ${withCats
     .flatMap((p) => p.categories!.slice(0, per).map((c, i) => `<tr><td>${i === 0 ? esc(SWEEP_LABEL[p.kind]) : ""}</td><td>${esc(c.name)}</td><td style="overflow-wrap:anywhere">${esc(c.title || c.url.replace(/^https?:\/\/[^/]+/, "").slice(0, 60))}</td></tr>`))
-    .slice(0, 8)
+    .slice(0, 6)
     .join("")}
   </tbody></table>`;
 }
@@ -509,7 +509,7 @@ function cataloguePage(r: ScanResult, id: string, total: number): string {
   <table><thead><tr><th>Pattern</th><th>Products where seen</th><th>Example wording</th><th>Likely source</th></tr></thead><tbody>${rows}</tbody></table>
   ${catTable(sw)}
   ${checkRows}
-  <p class="muted section-gap" style="font-size:8.5pt">This page covers product pages only. Findings on other pages, such as the cart, are on their own pages. Counts cover only the product pages we opened. A likely source is named only when the page loads a known urgency or countdown app; otherwise check your store admin for the app or theme setting that adds it. Turning off one app or setting usually fixes every page at once.</p>
+  <p class="muted" style="font-size:8pt;margin-top:3mm">Product pages only; cart and other findings have their own pages. Counts cover the pages we opened. A source is named only for a known urgency app; otherwise check your store admin. Turning off one app or setting usually fixes every page.</p>
   ${foot(3, total)}
 </section>`;
 }
