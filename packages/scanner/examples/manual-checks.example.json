@@ -5,14 +5,26 @@
     "sellsSubscriptions": false,
     "offersFreeTrials": false,
     "hasAutoRenewal": false,
-    "runsAds": true
+    "runsAds": true,
+    "checkoutAddsCharges": false
   },
   "checks": {
     "bait_and_switch": {
       "status": "pass",
       "method": "reviewer_test",
       "note": "Followed 3 Instagram ads (14 Dec). Advertised product and price matched the product page and the cart each time.",
-      "evidence": ["manual/ad-1.png", "manual/ad-1-cart.png"]
+      "evidence": [
+        "manual/ad-1.png",
+        "manual/ad-1-cart.png"
+      ]
+    }
+  },
+  "reviewed": {
+    "false_urgency": {
+      "reason": "Low-stock labels match live Shopify inventory; reviewer compared them with the store's stock report.",
+      "evidence": [
+        "manual/stock-report.png"
+      ]
     }
   }
 }
