@@ -12,6 +12,7 @@ import { Store, type ScanRow } from "./db.js";
 import { isPublicHost, normalizeStoreUrl } from "./guard.js";
 import { createMailer } from "./mailer.js";
 import { writeInvoicePdf } from "./invoice.js";
+import { registerOrdersRoutes } from "./orders.js";
 import { registerPaymentRoutes } from "./payments.js";
 import { scanStore } from "./scan.js";
 import type { ScanResult } from "./types.js";
@@ -141,6 +142,7 @@ export async function startServer(opts: ServerOptions) {
     clientIp,
     log: (m) => app.log.warn(m),
   });
+  registerOrdersRoutes(app, { db: accountDb, mailer, siteUrl: opts.siteUrl, log: (m) => app.log.warn(m) });
   // ---- Online payment (Razorpay; off until RAZORPAY_* are set) ----------------
   registerPaymentRoutes(app, {
     db: accountDb,

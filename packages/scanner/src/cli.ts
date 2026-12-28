@@ -8,6 +8,7 @@ import { CHECK_BY_ID } from "./catalogue.js";
 import { AccountDb, deliverAudit, purgeExpired, readTestLogin, verifyStatement } from "./accounts.js";
 import { createMailer } from "./mailer.js";
 import { applyManualChecks, type ManualInput } from "./manual.js";
+import { resetAuthenticator } from "./orders.js";
 import { type PlanId, PLANS, Plans } from "./plans.js";
 import { invoiceMail, issueInvoice, Payments, type PaymentRow, textHtml } from "./payments.js";
 import { runQuarterly } from "./quarterly.js";
@@ -348,6 +349,15 @@ admin
   .action((id: string, o: { reason: string }) => {
     new Plans(accountDb()).cancel(id, o.reason);
     console.log("Cancelled.");
+  });
+
+admin
+  .command("reset-authenticator")
+  .argument("<email>", "an address in ADMIN_EMAILS")
+  .description("lost phone: the next visit to the orders page sets up a new authenticator app")
+  .action((email: string) => {
+    if (!resetAuthenticator(accountDb(), email)) throw new Error(`No authenticator app is set up for ${email}.`);
+    console.log("Reset. Sign in and open /orders straight away to set up the new app.");
   });
 
 admin
