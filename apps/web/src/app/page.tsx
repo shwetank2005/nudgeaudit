@@ -354,12 +354,12 @@ function Patterns() {
 
 function Comparison() {
   const rows: [string, string, string][] = [
-    ["How it checks", "You answer yes/no questions", "A bot walks your real pages on desktop and mobile"],
-    ["Evidence", "None", "Dated screenshot for each finding"],
-    ["Other 1 January duties", "Partial", "Prior price, grievance officer, origin, business details"],
-    ["Platforms", "Usually Shopify only", "Shopify, WooCommerce and custom sites, up to the cart"],
-    ["Certificate", "Generic badge", "Certificate PDF with date, scope, method and limits"],
-    ["After the fix", "Nothing", "Re-scan confirms the fix"],
+    ["How it checks", "You answer questions about your own store", "A bot walks your real pages on desktop and mobile"],
+    ["Evidence", "Your own answers", "Dated screenshot for each finding"],
+    ["Other 1 January duties", "Only if the questions cover them", "Prior price, grievance officer, origin, business details"],
+    ["What it sees", "What you remember to check", "What a shopper sees, up to the cart"],
+    ["Certificate", "Depends on the provider", "Certificate PDF with date, scope, method and limits"],
+    ["After the fix", "You tick the box again", "Re-scan confirms the fix"],
   ];
   return (
     <section className="py-24 md:py-32">
@@ -380,7 +380,7 @@ function Comparison() {
               </p>
               <p className="mt-1.5 flex items-start gap-2 text-sm text-muted-foreground">
                 <X className="mt-0.5 size-4 shrink-0 text-border-strong" />
-                <span>Badge apps: {a}</span>
+                <span>A yes/no checklist: {a}</span>
               </p>
             </div>
           ))}
@@ -390,7 +390,7 @@ function Comparison() {
             <thead>
               <tr className="border-b border-border">
                 <th className="w-1/4 px-6 py-4" />
-                <th className="px-6 py-4 font-medium text-muted-foreground">Checklist badge apps</th>
+                <th className="px-6 py-4 font-medium text-muted-foreground">A yes/no checklist</th>
                 <th className="bg-accent-soft/50 px-6 py-4 font-semibold text-accent">NudgeAudit</th>
               </tr>
             </thead>
