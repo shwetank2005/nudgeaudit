@@ -56,7 +56,7 @@ export const PLANS = [
     period: "",
     audience: "Every store",
     features: ["Home and product page, desktop", "Score out of 100", "Top three findings with screenshots", "Full list after you enter your email"],
-    cta: { label: process.env.NEXT_PUBLIC_FREE_SCAN === "off" ? "Get early access" : "Scan your store", href: "/#scan", subject: "" },
+    cta: { label: process.env.NEXT_PUBLIC_FREE_SCAN === "off" ? "Ask for a free first look" : "Scan your store", href: process.env.NEXT_PUBLIC_FREE_SCAN === "off" ? "mailto:" : "/#scan", subject: "Free first look for my store" },
   },
   {
     name: "Self-audit",
@@ -64,7 +64,7 @@ export const PLANS = [
     amount: 4999,
     period: "a year + GST",
     audience: "D2C brands under ₹5 crore revenue",
-    features: ["One site, desktop and mobile", "Full walk up to the cart, never pays", "Evidence PDF mapped to all 13 patterns", "Certificate PDF and storefront badge", "One re-scan after your fixes"],
+    features: ["One site, desktop and mobile", "Up to 100 product pages across up to 30 categories", "Full walk up to the cart, never pays", "Evidence PDF mapped to all 13 patterns", "Certificate PDF and storefront badge", "One re-scan after your fixes"],
     cta: { label: "Book your audit", href: "mailto:", subject: "Book a NudgeAudit self-audit" },
     /** Plan id for online checkout at /buy. Add buyPlan: "pro" to the Pro plan to sell it online too. */
     buyPlan: "self_audit",
@@ -77,6 +77,6 @@ export const PLANS = [
     period: "a year + GST",
     audience: "Funded brands and multi-brand houses",
     features: ["Up to three domains", "Everything in Self-audit, for each domain", "Automatic re-scan every 3 months", "Priority fix verification"],
-    cta: { label: "Talk to us", href: "mailto:", subject: "NudgeAudit Pro" },
+    cta: { label: "Email us", href: "mailto:", subject: "NudgeAudit Pro" },
   },
 ];

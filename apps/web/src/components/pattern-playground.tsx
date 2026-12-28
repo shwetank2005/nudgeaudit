@@ -221,7 +221,7 @@ export function PatternPlayground() {
         <div className={cn("border-t px-6 py-5 transition-colors duration-300", fixed ? "border-accent/20 bg-accent-soft/60" : "border-danger/15 bg-danger-soft/60")}>
           <p className={cn("flex items-center gap-2 text-sm font-semibold", fixed ? "text-accent" : "text-danger")}>
             {fixed ? <ShieldCheck className="size-4" /> : <ShieldAlert className="size-4" />}
-            {fixed ? "How to fix it" : "Finding: fix before 1 January"}
+            {fixed ? "How to fix it" : "Finding: fix this"}
           </p>
           <p className="mt-1.5 text-sm leading-relaxed text-ink-2">{fixed ? ex.fix : ex.seen}</p>
           <p className="mt-3 flex items-center gap-1.5 text-[13px] font-medium text-ink">

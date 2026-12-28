@@ -87,7 +87,11 @@ export function SiteHeader() {
               {accountLabel}
             </Link>
             <Button asChild size="sm" variant="accent">
-              <Link href="/#scan" onClick={() => setOpen(false)}>{site.freeScanOpen ? "Free scan" : "Early access"}</Link>
+              {site.freeScanOpen || !site.onlinePayment ? (
+                <Link href="/#scan" onClick={() => setOpen(false)}>{site.freeScanOpen ? "Free scan" : "Early access"}</Link>
+              ) : (
+                <a href="/buy?plan=self_audit" onClick={() => setOpen(false)}>Get your audit</a>
+              )}
             </Button>
             <button
               className="grid size-9 place-items-center rounded-lg text-white/80 hover:bg-white/[0.08] lg:hidden"

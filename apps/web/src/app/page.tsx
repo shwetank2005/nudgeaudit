@@ -17,11 +17,13 @@ export default function Home() {
     <>
       <Hero />
       <TrustBar />
+      <Findings />
       <HowItWorks />
       <SeeIt />
       <Patterns />
       <SampleReport />
       <Comparison />
+      <AfterYouPay />
       <Pricing />
       <Trust />
       <Partners />
@@ -63,13 +65,17 @@ function Hero() {
             Find the dark patterns <span className="text-gradient">before your customers do.</span>
           </h1>
           <p className="mt-6 max-w-xl text-pretty text-lg leading-relaxed text-white/75">
-            NudgeAudit walks your store like a shopper, checks it against all 13 patterns in India&apos;s 2023 Guidelines, and saves a dated screenshot for every finding.
+            NudgeAudit opens your store like a shopper, on a laptop and a phone, checks it against all 13 patterns in India&apos;s 2023 Guidelines, and saves a dated screenshot for every finding.
           </p>
-          <ScanForm dark className="mt-9 max-w-xl" />
+          {site.freeScanOpen ? (
+            <ScanForm dark className="mt-9 max-w-xl" />
+          ) : (
+            <HeroActions />
+          )}
           <ul className="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-[15px] text-white/75">
             <li className="flex items-center gap-1.5 font-semibold text-white"><ShieldCheck className="size-4 text-accent-bright" />Never places an order</li>
             <li className="flex items-center gap-1.5"><Lock className="size-4" />Public pages only</li>
-            <li className="flex items-center gap-1.5"><Clock className="size-4" />About two minutes</li>
+            <li className="flex items-center gap-1.5"><Clock className="size-4" />{site.freeScanOpen ? "About two minutes" : "Report within 48 hours"}</li>
           </ul>
           <div className="mt-8">
             <DeadlineCountdown />
@@ -80,6 +86,85 @@ function Hero() {
         </div>
       </div>
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-white/15 to-transparent" />
+    </section>
+  );
+}
+
+/** Shown in the hero while the free scan is paused: buy the audit, or look at the sample first. */
+function HeroActions() {
+  const buy = site.onlinePayment ? "/buy?plan=self_audit" : `mailto:${site.contactEmail}?subject=${encodeURIComponent("Book a NudgeAudit self-audit")}`;
+  return (
+    <div className="mt-9 max-w-xl">
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <Button asChild variant="accent" size="lg" className="h-12 px-6 text-[15px]">
+          <a href={buy}>
+            Get your audit, ₹4,999 + GST <ArrowRight />
+          </a>
+        </Button>
+        <Button asChild size="lg" className="h-12 border border-white/15 bg-white/[0.06] px-6 text-[15px] text-white hover:bg-white/[0.12]">
+          <Link href="/#sample">See a sample report</Link>
+        </Button>
+      </div>
+      <p className="mt-4 text-[15px] text-white/75">
+        Got our email? The findings in it are yours to keep, free. The audit checks the rest: up to 100 products across your categories, the cart, and all 13 patterns.
+      </p>
+    </div>
+  );
+}
+
+/** Numbers from our own December 2026 scans of Indian online stores. */
+function Findings() {
+  const rows = [
+    { big: "1,531", v: "Indian online stores we scored in December 2026" },
+    { big: "About half", v: "scored “Needs attention” or worse" },
+    { big: "No grievance officer", v: "named on the site: the most common gap we found", small: true },
+  ];
+  return (
+    <section className="border-b border-border bg-white">
+      <div className="mx-auto max-w-6xl px-5 py-14 md:py-16">
+        <p className="font-mono text-[13px] font-medium uppercase tracking-[0.12em] text-[#0B7A6B]">What we found this month</p>
+        <div className="mt-6 grid gap-8 md:grid-cols-3">
+          {rows.map((r) => (
+            <div key={r.v}>
+              <p className={cn("font-semibold leading-tight tracking-[-0.03em] text-ink", r.small ? "text-[1.75rem]" : "text-[2.5rem] leading-none")}>{r.big}</p>
+              <p className="mt-2 text-[15px] text-ink-2">{r.v}</p>
+            </div>
+          ))}
+        </div>
+        <p className="mt-6 text-sm text-muted-foreground">From our automatic scans of public home, product and cart pages. A scan flags what needs checking; it is not a legal finding.</p>
+      </div>
+    </section>
+  );
+}
+
+/** What a buyer gets, step by step, after paying. */
+function AfterYouPay() {
+  const steps = [
+    { t: "Pay online", d: "₹5,898.82 including GST, by UPI, card or net banking. A GST invoice follows by email." },
+    { t: "Add your store", d: "Sign in with the same email, add your store's address and answer a short questionnaire." },
+    { t: "We audit it", d: "Home, collections and cart on desktop and mobile, plus up to 100 product pages across up to 30 categories." },
+    { t: "Fix and certify", d: "Within 48 hours you get the evidence report and fix list. After your fixes we re-scan and issue the certificate and badge." },
+  ];
+  return (
+    <section id="after" className="scroll-mt-24 border-b border-border bg-muted/60 py-20 md:py-24">
+      <div className="mx-auto max-w-6xl px-5">
+        <SectionHead eyebrow="After you pay" title="Four steps from today to a signed self-audit." />
+        <ol className="mt-12 grid gap-4 md:grid-cols-4">
+          {steps.map((s, i) => (
+            <li key={s.t} className="rounded-2xl border border-border bg-white p-6 shadow-[0_1px_2px_rgb(5_11_20/0.04)]">
+              <p className="font-mono text-sm font-semibold text-accent">0{i + 1}</p>
+              <p className="mt-3 text-lg font-semibold text-ink">{s.t}</p>
+              <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{s.d}</p>
+            </li>
+          ))}
+        </ol>
+        <div className="mt-10 flex flex-col items-start gap-3 sm:flex-row sm:items-center">
+          <Button asChild variant="accent" size="lg" className="h-12 px-6 text-[15px]">
+            <a href={site.onlinePayment ? "/buy?plan=self_audit" : `mailto:${site.contactEmail}?subject=${encodeURIComponent("Book a NudgeAudit self-audit")}`}>Get your audit <ArrowRight /></a>
+          </Button>
+          <p className="text-[15px] text-ink-2">Can&apos;t audit your site for technical reasons? Full refund within 7 days.</p>
+        </div>
+      </div>
     </section>
   );
 }
@@ -436,7 +521,7 @@ function Partners() {
         <SectionHead
           dark
           eyebrow="For lawyers, CAs and agencies"
-          title="Your clients are asking what to do by 1 January. Give them an audit they can act on."
+          title="Your clients need a yearly self-audit from 1 January 2027. Give them one they can act on."
           intro="You advise; we crawl. Order audits for your clients in packs, add your own advice, and set your own price."
         />
         <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 backdrop-blur">
@@ -466,7 +551,7 @@ function Faq() {
   const faqs: [string, React.ReactNode][] = [
     [
       "Do I really need a dark-pattern self-audit?",
-      "The Consumer Protection (E-Commerce) Amendment Rules 2026 require every e-commerce entity to run a yearly self-audit for dark patterns and display a certificate, from 1 January 2027. Whether your business counts as an e-commerce entity is a legal question; if you sell online in India, ask your lawyer. Many of our partners can help.",
+      "The Consumer Protection (E-Commerce) Amendment Rules 2026 require every e-commerce entity to run a yearly self-audit for dark patterns and display a certificate, from 1 January 2027. Whether your business counts as an e-commerce entity is a legal question; if you sell online in India, ask your lawyer.",
     ],
     [
       "Does NudgeAudit certify my store?",
@@ -516,8 +601,12 @@ function FinalCta() {
         <div className="relative mx-auto max-w-2xl">
           <MonitorSmartphone className="mx-auto size-8 text-accent-bright" />
           <h2 className="mt-6 text-balance text-[2rem] font-semibold leading-[1.1] tracking-[-0.025em] md:text-[2.75rem]">See what a shopper sees on your store</h2>
-          <p className="mt-4 text-lg text-white/75">{site.freeScanOpen ? "Two minutes, free, and no sign-up to see your score." : "Free scans open very soon. Write to hello@nudgeaudit.in and we will scan your store first."}</p>
-          <ScanForm dark idSuffix="cta" className="mx-auto mt-9 max-w-xl text-left" />
+          <p className="mt-4 text-lg text-white/75">{site.freeScanOpen ? "Two minutes, free, and no sign-up to see your score." : "The yearly self-audit applies from 1 January 2027. Your report arrives within 48 hours of adding your store."}</p>
+          {site.freeScanOpen ? (
+            <ScanForm dark idSuffix="cta" className="mx-auto mt-9 max-w-xl text-left" />
+          ) : (
+            <div className="mx-auto mt-9 flex max-w-xl justify-center text-left"><HeroActions /></div>
+          )}
         </div>
       </div>
     </section>
