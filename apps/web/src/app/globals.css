@@ -162,3 +162,15 @@
 .legal table { width: 100%; margin: 1rem 0; border-collapse: collapse; font-size: 13px; display: block; overflow-x: auto; }
 .legal th, .legal td { border-bottom: 1px solid var(--line); padding: 0.6rem 0.75rem; text-align: left; vertical-align: top; }
 .legal th { font-weight: 600; color: var(--ink); }
+
+/* Home page: catching a fake deadline, as an 8-second loop. */
+.catch > li { animation: catch-step 8s infinite both; }
+.catch > li:nth-child(2) { animation-delay: 1.5s; }
+.catch > li:nth-child(3) { animation-delay: 3s; }
+.catch > li:nth-child(4) { animation-delay: 4.5s; }
+@keyframes catch-step { 0% { opacity: .15; transform: translateY(8px); } 6%, 100% { opacity: 1; transform: none; } }
+.catch-ring { animation: catch-ring 8s infinite 3s both; }
+@keyframes catch-ring { 0%, 8% { outline-color: transparent; } 12%, 100% { outline-color: #D9462F; } }
+.catch-stamp { animation: catch-stamp 8s infinite 4.5s both; }
+@keyframes catch-stamp { 0%, 6% { opacity: 0; transform: scale(2) rotate(-8deg); } 10%, 100% { opacity: 1; transform: scale(1) rotate(-8deg); } }
+@media (prefers-reduced-motion: reduce) { .catch > li, .catch-ring, .catch-stamp { animation: none !important; } }

@@ -26,7 +26,8 @@ export function SiteHeader() {
   const [signedIn, setSignedIn] = useState(false);
   const pathname = usePathname();
   // Light pages (account, login, legal) sit on a pale background: use the solid bar there.
-  const solid = scrolled || open || pathname !== "/";
+  // The home page now opens on a light hero, so the bar is solid on every page.
+  const solid = true;
   const accountLabel = signedIn ? "Your account" : "Sign in";
 
   // Re-read on every page change, and when the account page signs in or out.

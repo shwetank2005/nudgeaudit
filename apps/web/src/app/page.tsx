@@ -1,10 +1,9 @@
-import { ArrowRight, Building2, Camera, Check, Clock, FileText, KeyRound, Lock, MonitorSmartphone, ReceiptText, ScanSearch, ShieldCheck, Timer, X } from "lucide-react";
+import { ArrowRight, Building2, Camera, Check, Clock, FileText, KeyRound, MonitorSmartphone, ReceiptText, ScanSearch, ShieldCheck, Timer, X } from "lucide-react";
 import Link from "next/link";
-import { DeadlineCountdown } from "@/components/deadline-countdown";
+import { DeadlineBox } from "@/components/deadline-box";
 import { CountUp, Reveal } from "@/components/motion";
 import { PatternPlayground } from "@/components/pattern-playground";
 import { ReportPreview } from "@/components/report-preview";
-import { ScanDemo } from "@/components/scan-demo";
 import { PlanCards } from "@/components/plan-cards";
 import { ScanForm } from "@/components/scan-form";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
@@ -16,8 +15,9 @@ export default function Home() {
   return (
     <>
       <Hero />
+      <CatchLoop />
+      <BigFact />
       <TrustBar />
-      <Findings />
       <HowItWorks />
       <SeeIt />
       <Patterns />
@@ -48,50 +48,107 @@ function SectionHead({ eyebrow, title, intro, center, dark }: { eyebrow: string;
 
 function Hero() {
   return (
-    <section id="scan" className="relative scroll-mt-24 overflow-hidden bg-ink-950 text-white">
-      <div className="bg-grid mask-radial pointer-events-none absolute inset-0" />
-      <div className="pointer-events-none absolute -top-40 left-1/2 h-[520px] w-[900px] -translate-x-1/2 rounded-full bg-[radial-gradient(closest-side,rgb(46_196_166/0.22),transparent)] blur-2xl" />
-      <div className="relative mx-auto grid max-w-6xl items-center gap-14 px-5 pb-20 pt-32 md:pt-36 lg:grid-cols-[1.05fr_1fr] lg:pb-24">
+    <section id="scan" className="relative scroll-mt-24 overflow-hidden bg-[#FBFAF7] text-ink">
+      <div className="relative mx-auto grid max-w-6xl items-center gap-12 px-5 pb-16 pt-28 md:pt-32 lg:grid-cols-[0.95fr_1.15fr] lg:pb-20">
         <div className="min-w-0 animate-fade-up">
-          <Link
-            href="/#faq"
-            className="group mb-7 inline-flex max-w-full items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] py-1 pl-1 pr-3 text-sm text-white/80 transition-colors hover:border-white/20 hover:text-white"
-          >
-            <span className="shrink-0 rounded-full bg-accent-bright/15 px-2 py-0.5 font-medium text-accent-bright">New rule</span>
-            <span className="min-w-0">Self-audit required from {site.ruleDate}</span>
-            <ArrowRight className="size-3.5 shrink-0 transition-transform group-hover:translate-x-0.5" />
-          </Link>
-          <h1 className="text-balance text-[2.6rem] font-semibold leading-[1.02] tracking-[-0.035em] md:text-[4rem]">
-            Find the dark patterns <span className="text-gradient">before your customers do.</span>
+          <DeadlineBox />
+          <p className="mt-8 font-mono text-[13px] font-medium uppercase tracking-[0.12em] text-[#0B7A6B]">Evidence for your self-audit</p>
+          <h1 className="mt-3 text-balance text-[2.6rem] font-bold leading-[1.02] tracking-[-0.035em] md:text-[4rem]">
+            See your store the way <span className="text-accent">the rules will.</span>
           </h1>
-          <p className="mt-6 max-w-xl text-pretty text-lg leading-relaxed text-white/75">
-            NudgeAudit opens your store like a shopper, on a laptop and a phone, checks it against all 13 patterns in India&apos;s 2023 Guidelines, and saves a dated screenshot for every finding.
+          <p className="mt-6 max-w-xl text-pretty text-lg leading-relaxed text-ink-2">
+            We open your store like a shopper, on a laptop and a phone, check it against all 13 dark patterns across up to 100 products, and give you a dated screenshot for every finding.
           </p>
-          {site.freeScanOpen ? (
-            <ScanForm dark className="mt-9 max-w-xl" />
-          ) : (
-            <HeroActions />
-          )}
-          <ul className="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-[15px] text-white/75">
-            <li className="flex items-center gap-1.5 font-semibold text-white"><ShieldCheck className="size-4 text-accent-bright" />Never places an order</li>
-            <li className="flex items-center gap-1.5"><Lock className="size-4" />Public pages only</li>
-            <li className="flex items-center gap-1.5"><Clock className="size-4" />{site.freeScanOpen ? "About two minutes" : "Report within 48 hours"}</li>
+          {site.freeScanOpen ? <ScanForm className="mt-9 max-w-xl" /> : <HeroActions />}
+          <ul className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-[15px] text-ink-2">
+            {["Never places an order", "Stops at the cart", "GST invoice"].map((t) => (
+              <li key={t} className="flex items-center gap-1.5"><Check className="size-4 text-accent" />{t}</li>
+            ))}
           </ul>
-          <div className="mt-8">
-            <DeadlineCountdown />
-          </div>
         </div>
         <div className="min-w-0 animate-fade-up [animation-delay:120ms]">
-          <ScanDemo />
+          <ReportCard />
         </div>
       </div>
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-white/15 to-transparent" />
+    </section>
+  );
+}
+
+/** A sample finding page, as it appears in the paid report. Made-up store. */
+function ReportCard() {
+  return (
+    <div className="relative mx-auto max-w-[560px] rounded-md border border-[#e3e6ea] bg-white px-6 pb-14 pt-6 shadow-[0_30px_60px_-30px_rgb(11_31_51/0.35),0_2px_6px_rgb(11_31_51/0.06)] lg:rotate-[1.2deg]">
+      <div className="flex flex-wrap justify-between gap-2 border-b border-[#eef0f2] pb-3 font-mono text-xs text-muted-foreground">
+        <span>Finding 2 of 5</span>
+        <span>saanjhweaves.in (sample store) · 28 Dec 2026</span>
+      </div>
+      <span className="mt-4 inline-block rounded-full bg-[#FDECE8] px-2 py-0.5 font-mono text-[11px] text-[#B23A26]">Fix</span>
+      <h3 className="mt-2 text-2xl font-semibold tracking-[-0.01em]">Countdown restarts for each visitor</h3>
+      <p className="mt-1.5 text-[15px] text-ink-2">Opened as two new visitors, minutes apart. The “sale ends” clock showed 14:59 both times.</p>
+      <div className="mt-4 grid grid-cols-[110px_minmax(0,1fr)] gap-4 rounded-xl border border-[#e3e6ea] p-4 sm:grid-cols-[170px_minmax(0,1fr)]">
+        <div className="self-start rounded-lg bg-[#F3EFE6] p-2">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/sample/kurta.svg" alt="Indigo cotton kurta" className="h-auto w-full" />
+        </div>
+        <div className="min-w-0">
+          <p className="text-xs text-muted-foreground">Saanjh Weaves · Kurtas</p>
+          <p className="text-lg font-bold">Cotton kurta, indigo</p>
+          <p className="mt-0.5"><s className="text-muted-foreground">₹1,999</s> <b>₹1,299</b></p>
+          <p className="relative mt-2 rounded-md border-2 border-[#D9462F] px-2 py-1.5 text-sm font-semibold">Sale ends in 00:14:59<span className="absolute -right-2 -top-2.5 rounded bg-[#D9462F] px-1.5 text-[10px] text-white">1</span></p>
+          <p className="relative mt-2 rounded-md border-2 border-[#E8A13A] px-2 py-1.5 text-sm font-semibold">Only 3 left<span className="absolute -right-2 -top-2.5 rounded bg-[#E8A13A] px-1.5 text-[10px] text-white">2</span></p>
+          <p className="mt-2.5 grid h-10 place-items-center rounded-lg bg-ink text-sm font-semibold text-white">Add to cart</p>
+        </div>
+      </div>
+      <p className="mt-3 font-mono text-[11px] text-muted-foreground">CCPA Dark Patterns Guidelines 2023 · Annexure 1, item 1 · False urgency</p>
+      <p className="absolute bottom-[-22px] right-6 -rotate-[8deg] rounded-md border-[3px] border-accent bg-[#FBFAF7] px-3 py-1.5 text-center font-mono text-[13px] font-bold leading-snug text-accent">RE-SCANNED<br />FIXED ✓</p>
+    </div>
+  );
+}
+
+/** Four steps of catching a fake deadline. Animated with CSS; still under reduced motion. */
+function CatchLoop() {
+  const steps = [
+    { n: "1 · Visitor one, 10:40", t: "Sale ends in 14:59" },
+    { n: "2 · Visitor two, 10:46", t: "Sale ends in 14:59" },
+    { n: "3 · Flagged", t: "Sale ends in 14:59", flag: true },
+    { n: "4 · After your fix", t: "Sale ends 31 Dec, 11:59 PM", fixed: true },
+  ];
+  return (
+    <section className="bg-[#FBFAF7] pb-16">
+      <div className="mx-auto max-w-6xl px-5">
+        <p className="font-mono text-[13px] font-medium uppercase tracking-[0.12em] text-[#0B7A6B]">How a fake deadline gets caught</p>
+        <ol className="catch mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+          {steps.map((s) => (
+            <li key={s.n} className="rounded-xl border border-[#e7e4dc] bg-white p-3.5">
+              <p className="font-mono text-xs text-muted-foreground">{s.n}</p>
+              <div className="relative mt-2.5 min-h-24 rounded-lg bg-[#F3EFE6] p-2.5 md:p-3.5">
+                <p className={cn("rounded-md px-2 py-2 text-center text-[13px] font-semibold md:text-sm", s.fixed ? "bg-[#e9eef2] text-ink" : "bg-ink text-white", s.flag && "catch-ring outline outline-[3px] outline-offset-[3px] outline-[#D9462F]")}>{s.t}</p>
+                {s.flag && <p className="mt-2 text-xs font-semibold text-[#B23A26]">Restarts for every visitor: false urgency</p>}
+                {s.fixed && <span className="catch-stamp absolute bottom-2 right-2.5 -rotate-[8deg] rounded border-2 border-accent px-2 py-0.5 font-mono text-xs font-bold text-accent">FIXED ✓</span>}
+              </div>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
+  );
+}
+
+/** One bold fact from our December scans. */
+function BigFact() {
+  return (
+    <section className="bg-ink px-5 py-16 text-center text-white md:py-20">
+      <p className="mx-auto max-w-4xl text-balance text-[1.9rem] font-semibold leading-[1.12] tracking-[-0.03em] md:text-[2.9rem]">
+        About <b className="font-extrabold text-accent-bright">half</b> of the <b className="font-extrabold text-accent-bright">1,531</b> Indian stores we scored in December need attention.
+      </p>
+      <p className="mt-4 text-[17px] text-white/75">Most often: no grievance officer named on the site.</p>
+      <p className="mt-2 text-sm text-white/55">From our automatic scans of public pages. A scan flags what needs checking; it is not a legal finding.</p>
     </section>
   );
 }
 
 /** Shown in the hero while the free scan is paused: buy the audit, or look at the sample first. */
-function HeroActions() {
+function HeroActions({ dark = false }: { dark?: boolean }) {
   const buy = site.onlinePayment ? "/buy?plan=self_audit" : `mailto:${site.contactEmail}?subject=${encodeURIComponent("Book a NudgeAudit self-audit")}`;
   return (
     <div className="mt-9 max-w-xl">
@@ -101,39 +158,14 @@ function HeroActions() {
             Get your audit, ₹4,999 + GST <ArrowRight />
           </a>
         </Button>
-        <Button asChild size="lg" className="h-12 border border-white/15 bg-white/[0.06] px-6 text-[15px] text-white hover:bg-white/[0.12]">
+        <Button asChild size="lg" className={cn("h-12 border px-6 text-[15px]", dark ? "border-white/15 bg-white/[0.06] text-white hover:bg-white/[0.12]" : "border-border-strong bg-white text-ink hover:bg-muted")}>
           <Link href="/#sample">See a sample report</Link>
         </Button>
       </div>
-      <p className="mt-4 text-[15px] text-white/75">
-        Got our email? The findings in it are yours to keep, free. The audit checks the rest: up to 100 products across your categories, the cart, and all 13 patterns.
+      <p className={cn("mt-4 text-[15px]", dark ? "text-white/75" : "text-ink-2")}>
+        Got our email? The findings in it are yours to keep, free.
       </p>
     </div>
-  );
-}
-
-/** Numbers from our own December 2026 scans of Indian online stores. */
-function Findings() {
-  const rows = [
-    { big: "1,531", v: "Indian online stores we scored in December 2026" },
-    { big: "About half", v: "scored “Needs attention” or worse" },
-    { big: "No grievance officer", v: "named on the site: the most common gap we found", small: true },
-  ];
-  return (
-    <section className="border-b border-border bg-white">
-      <div className="mx-auto max-w-6xl px-5 py-14 md:py-16">
-        <p className="font-mono text-[13px] font-medium uppercase tracking-[0.12em] text-[#0B7A6B]">What we found this month</p>
-        <div className="mt-6 grid gap-8 md:grid-cols-3">
-          {rows.map((r) => (
-            <div key={r.v}>
-              <p className={cn("font-semibold leading-tight tracking-[-0.03em] text-ink", r.small ? "text-[1.75rem]" : "text-[2.5rem] leading-none")}>{r.big}</p>
-              <p className="mt-2 text-[15px] text-ink-2">{r.v}</p>
-            </div>
-          ))}
-        </div>
-        <p className="mt-6 text-sm text-muted-foreground">From our automatic scans of public home, product and cart pages. A scan flags what needs checking; it is not a legal finding.</p>
-      </div>
-    </section>
   );
 }
 
@@ -171,17 +203,17 @@ function AfterYouPay() {
 
 function TrustBar() {
   const stats = [
-    { n: 13, p: "", v: "patterns from the 2023 CCPA Guidelines" },
-    { n: 4, p: "+", v: "duties from the 2026 amendment" },
-    { n: 2, p: "", v: "devices, desktop and mobile" },
-    { n: 1, p: "", v: "dated screenshot per finding" },
+    { n: 48, p: "", s: " hours", v: "from adding your store to your report" },
+    { n: 100, p: "Up to ", s: "", v: "product pages, across up to 30 categories" },
+    { n: 13, p: "", s: " + 4", v: "dark patterns and 2026 duties checked" },
+    { n: 2, p: "", s: "", v: "devices, desktop and mobile" },
   ];
   return (
     <div className="border-b border-border bg-white">
       <div className="mx-auto grid max-w-6xl grid-cols-2 divide-border px-5 md:grid-cols-4 md:divide-x">
         {stats.map((s) => (
           <div key={s.v} className="px-2 py-8 md:px-6">
-            <CountUp to={s.n} prefix={s.p} className="block text-3xl font-semibold tracking-tight text-ink" />
+            <CountUp to={s.n} prefix={s.p} suffix={s.s} className="block text-3xl font-semibold tracking-tight text-ink" />
             <p className="mt-1 text-sm text-muted-foreground">{s.v}</p>
           </div>
         ))}
@@ -605,7 +637,7 @@ function FinalCta() {
           {site.freeScanOpen ? (
             <ScanForm dark idSuffix="cta" className="mx-auto mt-9 max-w-xl text-left" />
           ) : (
-            <div className="mx-auto mt-9 flex max-w-xl justify-center text-left"><HeroActions /></div>
+            <div className="mx-auto mt-9 flex max-w-xl justify-center text-left"><HeroActions dark /></div>
           )}
         </div>
       </div>
