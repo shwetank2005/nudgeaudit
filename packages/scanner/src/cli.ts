@@ -146,6 +146,7 @@ program
       botInfoUrl: BOT_INFO_URL,
       reuseMs: Number(process.env.REUSE_HOURS ?? 24) * 3600_000,
       scanTimeoutMs: Number(process.env.SCAN_TIMEOUT_SEC ?? 150) * 1000,
+      maxQueue: Number(process.env.SCAN_MAX_QUEUE ?? 25),
       siteUrl: process.env.SITE_URL ?? "http://localhost:3000",
     });
   });

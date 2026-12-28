@@ -267,7 +267,8 @@ class StoreScan {
     try {
       let res = await this.gotoWithRetry(page, url);
       // "Slow down": wait well over a minute and try once more before giving up on the page.
-      if (res && res.status() === 429) {
+      // Paid audits only: a free scan has a short time limit and should fail fast instead.
+      if (res && res.status() === 429 && this.opts.sweep) {
         this.log(`${viewport} ${kind}: HTTP 429, waiting 90 s`);
         await sleep(90_000);
         this.lastNavAt = Date.now();
