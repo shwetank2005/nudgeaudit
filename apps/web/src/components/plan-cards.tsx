@@ -44,7 +44,7 @@ export function PlanCards({ className }: { className?: string }) {
         ))}
       </div>
       <p className="mt-8 text-center text-[15px] text-ink">
-        Prices exclude 18% GST. Paid audits open on 22 December 2026.{" "}
+        Prices exclude 18% GST. Paid audits are open now.{" "}
         {site.onlinePayment
           ? "Pay online by UPI, card or net banking through Razorpay, or book by email and pay by bank transfer."
           : "Book by email and pay by bank transfer or UPI; online payment is coming soon."}{" "}
