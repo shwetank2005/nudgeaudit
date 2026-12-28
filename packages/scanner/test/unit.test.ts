@@ -317,3 +317,13 @@ describe("accuracy fixes, 19 Dec hand-check", () => {
     expect(looksLikeClosedStore("https://x.in/", "X", "Shop rings and necklaces")).toBe(false);
   });
 });
+
+describe("drip pricing: optional COD fee notes", () => {
+  it("treats a stated COD fee policy as a review, not a hidden charge", async () => {
+    const { dripPricing } = await import("../src/analyze.js");
+    const d = dripPricing([{ mark: "m", text: "Cash on Delivery (COD): COD is available on orders above ₹1,500. A non-refundable COD handling fee of ₹100 will be applied at checkout." }], "Temple Work Jhumkas ₹1,999");
+    expect(d[0]!.severity).toBe("review");
+    const e = dripPricing([{ mark: "m", text: "Platform fee ₹49" }], "Temple Work Jhumkas ₹1,999");
+    expect(e[0]!.severity).toBe("fix");
+  });
+});

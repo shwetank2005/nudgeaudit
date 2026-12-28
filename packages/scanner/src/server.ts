@@ -30,6 +30,8 @@ export interface ServerOptions {
   /** Reuse a finished scan of the same store for this long. */
   reuseMs: number;
   scanTimeoutMs: number;
+  /** Scans waiting beyond this get a "try again in a few minutes" answer. Default 25. */
+  maxQueue?: number;
   /** Public site address, used in sign-in links. */
   siteUrl: string;
 }
@@ -206,6 +208,10 @@ export async function startServer(opts: ServerOptions) {
       const host = url.host.replace(/^www\./, "");
       const recent = store.recentForHost(host, opts.reuseMs);
       if (recent) return reply.send(publicView(recent, store.hasLead(recent.id)));
+      // A crowd of new scans must not pile up for hours: ask people to come back instead.
+      if (queue.length >= (opts.maxQueue ?? 25)) {
+        return reply.code(503).send({ error: "Lots of stores are being scanned right now. Please try again in a few minutes." });
+      }
       const id = randomUUID();
       store.createScan(id, url.origin, host, clientIp(req));
       queue.push(id);

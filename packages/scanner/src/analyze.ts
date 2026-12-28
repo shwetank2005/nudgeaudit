@@ -338,9 +338,27 @@ export function popupSignature(text: string): string {
 const FEE_PROMO = /\b(coupon|code|% off|₹\s?\d+\s*off|discount|save|saving|prepaid|pay online|free|waived?|no\s+(extra\s+)?(cod|convenience|platform|handling)\s+(fee|charge)s?|avoid)\b/i;
 
 /** Fee lines on the cart that the product page never mentioned = drip pricing. */
+/**
+ * A policy note about a fee for an optional choice ("A COD handling fee of ₹100 will be applied at checkout"),
+ * not a charge already added to the cart. Worth a look, not a "fix": the buyer is told before choosing COD.
+ */
+export const OPTIONAL_FEE_NOTE =
+  /\b(cod|cash on delivery)\b[^.]{0,120}\b(will be (applied|charged|added|levied)|is applicable|applies|if you (choose|select|opt)|on orders (above|below|over|under))\b|\b(if you (choose|select|opt for)|for)\s+(cod|cash on delivery)\b/i;
+
 export function dripPricing(cartFees: { mark: string; text: string }[], productText: string | null): DraftFinding[] {
   const out: DraftFinding[] = [];
   for (const f of cartFees.filter((x) => !FEE_PROMO.test(x.text)).slice(0, 2)) {
+    if (OPTIONAL_FEE_NOTE.test(f.text)) {
+      out.push({
+        check: "drip_pricing",
+        severity: "review",
+        title: "The cart notes a fee for cash on delivery; check it is shown before the buyer chooses that option",
+        evidence: cap(f.text),
+        confidence: 0.3,
+        mark: f.mark,
+      });
+      continue;
+    }
     const name = f.text.match(/\b(platform|convenience|handling|packaging|processing|service|payment|gateway|cod|cash on delivery|small cart|surge|order processing)\s+(fee|fees|charge|charges)\b/i)?.[0];
     const disclosed = name && productText ? productText.toLowerCase().includes(name.toLowerCase()) : false;
     out.push({

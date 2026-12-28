@@ -115,6 +115,39 @@ export interface ScanResult {
    * The score then covers less than usual and must be shown as "Partial", never as a clean result.
    */
   partial?: { missing: PageKind[]; reasons: string[] };
+  /** Paid audit only: many product pages opened to count how widely each pattern appears. */
+  sweep?: SweepSummary;
+}
+
+export type SweepKind = "counter" | "countdown" | "low_stock" | "urgency_wording" | "struck_price" | "no_country_of_origin";
+
+export interface SweepPattern {
+  kind: SweepKind;
+  /** Product pages (of those checked) where it appeared. */
+  products: number;
+  /** Up to 3 product addresses where it was seen. */
+  examples: string[];
+  /** One example of the wording seen, e.g. "18 people are viewing this right now". */
+  sample?: string;
+  /** Page elements or app scripts that likely create it (class names, Shopify app extension names). */
+  sources: string[];
+  /** Categories (collections) in which it was seen, with one example product each. */
+  categories?: { name: string; url: string; title?: string }[];
+}
+
+export interface SweepSummary {
+  /** Products the store lists publicly (Shopify product list or sitemap); null if unknown. */
+  catalogueSize: number | null;
+  /** True when the store lists more products than we could count. */
+  catalogueAtLeast?: boolean;
+  checked: number;
+  failed: number;
+  /** Categories the store lists, and how many we opened at least one product from. */
+  categoryTotal?: number;
+  categoriesChecked?: number;
+  /** Why the sweep stopped before reaching its target, e.g. the store asked us to slow down. */
+  stoppedEarly?: string;
+  patterns: SweepPattern[];
 }
 
 /** quick: home + product, desktop only (free scan). full: home, collection, product, cart on desktop + mobile (outreach batch). */

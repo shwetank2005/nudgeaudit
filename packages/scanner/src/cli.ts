@@ -50,11 +50,12 @@ program
   .option("-o, --out <dir>", "output directory", "")
   .option("--business <name>", "legal name of the business, shown on the report and statement")
   .option("--reviewed-by <name>", "person who reviewed the findings")
-  .action(async (url: string, o: { out: string; business?: string; reviewedBy?: string }) => {
+  .option("--sweep <n>", "product pages to open across the catalogue (0 = off)", "100")
+  .action(async (url: string, o: { out: string; business?: string; reviewedBy?: string; sweep: string }) => {
     const out = resolve(o.out || join("results", "audits", storeDirName(url)));
     const browser = await chromium.launch();
     try {
-      const r = await scanStore(url, { mode: "full", outDir: out, browser, botInfoUrl: BOT_INFO_URL, log: (m) => console.error(m) });
+      const r = await scanStore(url, { mode: "full", outDir: out, browser, botInfoUrl: BOT_INFO_URL, sweep: Number(o.sweep) || 0, log: (m) => console.error(m) });
       if (r.error) {
         console.log(`\nScan error: ${r.error}\nNo report written: an incomplete scan must not produce a report or statement.`);
         process.exitCode = 1;
@@ -145,6 +146,7 @@ program
       botInfoUrl: BOT_INFO_URL,
       reuseMs: Number(process.env.REUSE_HOURS ?? 24) * 3600_000,
       scanTimeoutMs: Number(process.env.SCAN_TIMEOUT_SEC ?? 150) * 1000,
+      maxQueue: Number(process.env.SCAN_MAX_QUEUE ?? 25),
       siteUrl: process.env.SITE_URL ?? "http://localhost:3000",
     });
   });
