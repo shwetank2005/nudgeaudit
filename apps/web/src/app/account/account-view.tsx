@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, CheckCircle2, Copy, Download, KeyRound, Loader2, Lock, LogOut, Plus, ShieldCheck, Store } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -40,7 +41,7 @@ type StoreInfo = {
   coverage?: Coverage;
 };
 type PlanSummary = { id: string; plan: string; name: string; startsAt: string; endsAt: string; storeSlots: number; storesUsed: number; rescansPerStore: number; quarterly: boolean };
-type Me = { email: string; testLoginsEnabled: boolean; stores: StoreInfo[]; plans?: PlanSummary[]; storeLimit?: number };
+type Me = { email: string; owner?: boolean; testLoginsEnabled: boolean; stores: StoreInfo[]; plans?: PlanSummary[]; storeLimit?: number };
 
 const date = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
@@ -78,6 +79,11 @@ export function AccountView() {
           <p className="font-mono text-xs uppercase tracking-[0.14em] text-accent">Your account</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-[-0.025em]">Paid audits</h1>
           <p className="mt-1 text-sm text-muted-foreground">Signed in as {me.email}</p>
+          {me.owner && (
+            <Link href="/orders" className="mt-1 inline-block text-sm text-accent underline underline-offset-2">
+              See all orders
+            </Link>
+          )}
         </div>
         <Button
           variant="outline"

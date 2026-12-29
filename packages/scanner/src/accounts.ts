@@ -15,6 +15,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { isPublicHost, normalizeStoreUrl } from "./guard.js";
 import type { Mailer } from "./mailer.js";
 import type { Questionnaire } from "./manual.js";
+import { adminEmails } from "./orders.js";
 import { type AuditKind, migratePlans, Plans } from "./plans.js";
 import { type BadgeState, renderStatusBadgeSvg, type StatementSummary, statementSummary } from "./report.js";
 import type { ScanResult } from "./types.js";
@@ -276,6 +277,7 @@ export interface AccountRouteOptions {
 export function registerAccountRoutes(app: FastifyInstance, o: AccountRouteOptions) {
   const { db } = o;
   const plans = new Plans(db);
+  const admins = adminEmails();
   const key = secretKey();
   const session = (req: FastifyRequest) => {
     const t = req.headers["x-session"];
@@ -288,7 +290,7 @@ export function registerAccountRoutes(app: FastifyInstance, o: AccountRouteOptio
   };
   const alertTo = o.alertEmail ?? process.env.ALERT_EMAIL ?? "hello@nudgeaudit.in";
   const alert = (subject: string, lines: string[]) => {
-    const text = `${lines.join("\n")}\n\nSee all audits: npx tsx src/cli.ts admin audits`;
+    const text = `${lines.join("\n")}\n\nSee all orders and audits: ${o.siteUrl.replace(/\/$/, "")}/orders`;
     void o.mailer
       .send({ to: alertTo, subject: `[NudgeAudit] ${subject}`, text, html: `<pre style="font:14px/1.5 ui-monospace,monospace">${text.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!)}</pre>` })
       .catch((e) => o.log(`alert mail failed: ${e instanceof Error ? e.message : e}`));
@@ -357,7 +359,7 @@ export function registerAccountRoutes(app: FastifyInstance, o: AccountRouteOptio
     async (req, reply) => {
       const s = db.redeemLoginLink(String(req.body?.token ?? ""));
       if (!s) return reply.code(400).send({ error: "This sign-in link has expired or was already used." });
-      return { session: s };
+      return { session: s, owner: admins.has(db.userForSession(s)?.email ?? "") };
     },
   );
 
@@ -372,6 +374,7 @@ export function registerAccountRoutes(app: FastifyInstance, o: AccountRouteOptio
     if (!user) return;
     return {
       email: user.email,
+      ...(admins.has(user.email) ? { owner: true } : {}),
       testLoginsEnabled: !!key,
       plans: plans.summary(user.id),
       storeLimit: plans.storeLimit(user.id),

@@ -16,8 +16,8 @@ export async function GET(req: NextRequest) {
   try {
     const res = await fetch(`${SCANNER_URL}/api/account/verify`, { method: "POST", headers, body: JSON.stringify({ token }), cache: "no-store", signal: AbortSignal.timeout(10_000) });
     if (!res.ok) return fail("link");
-    const { session } = (await res.json()) as { session: string };
-    const out = NextResponse.redirect(new URL("/account", base));
+    const { session, owner } = (await res.json()) as { session: string; owner?: boolean };
+    const out = NextResponse.redirect(new URL(owner ? "/orders" : "/account", base));
     out.cookies.set(SESSION_COOKIE, session, {
       httpOnly: true,
       secure: new URL(base).protocol === "https:",
