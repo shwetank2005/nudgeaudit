@@ -598,7 +598,7 @@ function Faq() {
       "Why are some patterns marked “not checked”?",
       "Some patterns, such as SaaS billing traps or cancellation flows, live behind a login, so a scan from outside can't see them. We say so in the report rather than marking them as passed. The paid audit covers more of these with your help.",
     ],
-    ["How accurate is the scan?", "The free scan flags likely issues automatically and marks uncertain ones as “review”. In a paid audit, a person checks every finding against the live site before the report goes out."],
+    ["How accurate is the scan?", "The free scan flags likely issues automatically and marks uncertain ones as “review”. In a paid audit, every finding is checked again against its saved screenshot before the report goes out, and you can question any finding: tell us within 15 days and we review it free."],
     ["What do you do with my email?", <>We use it to unlock and send your full results and, only if you tick the box, occasional updates about the rules. See our <Link className="text-accent underline underline-offset-2" href="/privacy">privacy notice</Link>.</>],
   ];
   return (

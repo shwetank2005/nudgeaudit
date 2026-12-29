@@ -41,6 +41,17 @@ Signed by a director or the person responsible for the website.
 3. Run `pnpm --filter @nudgeaudit/scanner exec tsx src/cli.ts pdf <scan dir> --manual manual-checks.json`.
 4. The command prints any entries it ignored and why. Fix them and run it again until "not checked" is 0.
 
+## Second check before every delivery (required)
+
+The site and Terms promise that every finding in a paid report is checked again against its saved screenshot before the report goes out. Do this for every paid report, before `admin deliver`:
+
+1. Open each finding's saved screenshot next to its finding page in `report.pdf`.
+2. Confirm the screenshot shows what the finding says (the right element, page, device and date), and that the wording, rule and count match.
+3. A finding the screenshot does not support is removed or turned into a "review" item with a note, then the PDF is rebuilt.
+4. Note in the delivery log that the second check was done, how many findings were checked, and any changes.
+
+Don't tell a store that a person checks findings unless one actually did for that report. If a store asks how findings are checked, answer truthfully.
+
 ## Store accounts
 
 Stores sign in at `/login` with an emailed one-time link (15 minutes), then:
