@@ -50,6 +50,10 @@ async function check() {
   writeFileSync(STATE, JSON.stringify({ down, fails }));
 }
 
+const IST = 330 * 60_000;
+const istDay = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
+const istTime = (ms) => new Date(ms + IST).toISOString().slice(11, 16);
+
 const BOT = /bot|crawl|spider|slurp|preview|scanner|monitor|curl|wget|python|go-http|java|headless|playwright|facebookexternalhit|whatsapp|safelinks|proofpoint|mimecast|barracuda|google-read-aloud/i;
 
 function visits(day) {
@@ -58,6 +62,7 @@ function visits(day) {
   const bots = new Set();
   const pages = {};
   let fromEmail = 0;
+  let first = Infinity;
   if (!existsSync(LOG)) return null;
   for (const line of readFileSync(LOG, "utf8").split("\n")) {
     if (!line) continue;
@@ -67,8 +72,8 @@ function visits(day) {
     } catch {
       continue;
     }
-    const t = new Date(e.ts * 1000).toISOString().slice(0, 10);
-    if (t !== day) continue;
+    if (e.ts * 1000 < first) first = e.ts * 1000;
+    if (istDay(e.ts * 1000) !== day) continue;
     const r = e.request ?? {};
     const ip = r.client_ip ?? r.remote_ip ?? "";
     const ua = (r.headers?.["User-Agent"] ?? [""])[0];
@@ -84,14 +89,24 @@ function visits(day) {
     if (/[?&]from=email/.test(uri)) fromEmail++;
   }
   const top = Object.entries(pages).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([p, n]) => `${p} ${n}`).join(", ");
-  return { people: people.size, bots: bots.size, fromEmail, top };
+  return { people: people.size, bots: bots.size, fromEmail, top, first };
 }
 
 async function digest() {
-  const y = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
-  const lines = [`NudgeAudit, ${y} (UTC day)`];
+  const y = istDay(Date.now() - 86_400_000);
+  const start = Date.parse(`${y}T00:00:00+05:30`);
+  const from = new Date(start).toISOString();
+  const to = new Date(start + 86_400_000).toISOString();
+  const lines = [`NudgeAudit, ${y} (India time, midnight to midnight)`];
   const v = visits(y);
-  lines.push(v ? `Visitors: ${v.people} likely people, ${v.bots} bots or link checkers. From email links: ${v.fromEmail}. Pages: ${v.top || "none"}` : "Visitors: no visit log found.");
+  let partial = "";
+  if (!v || v.first >= start + 86_400_000) {
+    partial = "not counted";
+    lines.push("Visitors: not counted. Visit counting had not started on this day.");
+  } else {
+    if (v.first > start) partial = `from ${istTime(v.first)}`;
+    lines.push(`Visitors${partial ? ` (counting started at ${istTime(v.first)} India time, so only part of the day)` : ""}: ${v.people} likely people, ${v.bots} bots or link checkers. From email links: ${v.fromEmail}. Pages: ${v.top || "none"}`);
+  }
   const db = new DatabaseSync(join(DATA, "nudgeaudit.db"), { readOnly: true });
   const q = (sql, ...a) => {
     try {
@@ -100,14 +115,14 @@ async function digest() {
       return 0;
     }
   };
-  const started = q("SELECT COUNT(*) n FROM payments WHERE substr(created_at,1,10)=?", y);
-  const paid = q("SELECT COUNT(*) n FROM payments WHERE status='paid' AND substr(paid_at,1,10)=?", y);
-  const unpaid = q("SELECT COUNT(*) n FROM payments WHERE status!='paid' AND substr(created_at,1,10)=?", y);
+  const started = q("SELECT COUNT(*) n FROM payments WHERE created_at >= ? AND created_at < ?", from, to);
+  const paid = q("SELECT COUNT(*) n FROM payments WHERE status='paid' AND paid_at >= ? AND paid_at < ?", from, to);
+  const unpaid = q("SELECT COUNT(*) n FROM payments WHERE status!='paid' AND created_at >= ? AND created_at < ?", from, to);
   lines.push(`Payments: ${started} started, ${paid} paid, ${unpaid} not paid (a buyer who gave up or whose payment failed; Razorpay dashboard shows why).`);
-  lines.push(`Sign-in links: ${q("SELECT COUNT(*) n FROM login_links WHERE substr(created_at,1,10)=?", y)}. Stores added: ${q("SELECT COUNT(*) n FROM stores WHERE substr(created_at,1,10)=?", y)}. Free scans: ${q("SELECT COUNT(*) n FROM scans WHERE substr(created_at,1,10)=?", y)}.`);
+  lines.push(`Sign-in links: ${q("SELECT COUNT(*) n FROM login_links WHERE created_at >= ? AND created_at < ?", from, to)}. Stores added: ${q("SELECT COUNT(*) n FROM stores WHERE created_at >= ? AND created_at < ?", from, to)}. Free scans: ${q("SELECT COUNT(*) n FROM scans WHERE created_at >= ? AND created_at < ?", from, to)}.`);
   const h = await health();
   lines.push(`Health now: ${Object.entries(h).map(([k, ok]) => `${k} ${ok ? "ok" : "DOWN"}`).join(", ")}.`);
-  await mail(`[NudgeAudit] Daily: ${v ? v.people : "?"} visitors, ${paid} paid, ${unpaid} unpaid`, lines.join("\n"));
+  await mail(`[NudgeAudit] Daily ${y}: ${partial === "not counted" ? "visits not counted" : `${v.people} visitors${partial ? ` (${partial})` : ""}`}, ${paid} paid, ${unpaid} unpaid`, lines.join("\n"));
 }
 
 const mode = process.argv[2];
