@@ -25,6 +25,15 @@ CRON
   echo "Added the daily purge job"
 fi
 
+# Watcher: alert when the site or scanner stops answering (every 10 minutes) and a daily summary at 09:00 IST.
+if [ -f /etc/cron.d/nudgeaudit ] && ! grep -q "watch.mjs" /etc/cron.d/nudgeaudit; then
+  cat >> /etc/cron.d/nudgeaudit <<CRON
+*/10 * * * * root set -a && . $ETC/scanner.env && set +a && node --disable-warning=ExperimentalWarning $APP/deploy/watch.mjs check >> /var/lib/nudgeaudit/watch.log 2>&1
+30 3 * * * root set -a && . $ETC/scanner.env && set +a && node --disable-warning=ExperimentalWarning $APP/deploy/watch.mjs digest >> /var/lib/nudgeaudit/watch.log 2>&1
+CRON
+  echo "Added the watcher jobs"
+fi
+
 if [ "${1:-}" != "--no-restart" ]; then
   systemctl restart nudgeaudit-scanner nudgeaudit-web
   sleep 4
