@@ -1,0 +1,40 @@
+# Caddy serves nudgeaudit.in with automatic HTTPS (Let's Encrypt) and proxies to the
+# Next.js site on 127.0.0.1:3000. The scanner (127.0.0.1:8787) is never exposed: only
+# the site talks to it, with the shared API key. Installed to /etc/caddy/Caddyfile by setup.sh.
+nudgeaudit.in {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+	reverse_proxy 127.0.0.1:3000
+
+	# Private visit log for counting visitors (see the privacy notice): addresses shortened,
+	# sign-in tokens, cookies and auth headers removed, kept 30 days. No cookies or scripts on the site.
+	log {
+		output file /var/log/caddy/nudgeaudit-access.log {
+			roll_size 20MiB
+			roll_keep_for 720h
+		}
+		format filter {
+			wrap json
+			fields {
+				request>remote_ip ip_mask 24 48
+				request>client_ip ip_mask 24 48
+				request>uri query {
+					delete token
+				}
+				request>headers>Cookie delete
+				request>headers>Authorization delete
+				request>headers>X-Api-Key delete
+				resp_headers delete
+			}
+		}
+	}
+}
+
+www.nudgeaudit.in {
+	redir https://nudgeaudit.in{uri} permanent
+}

@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.next/
+out/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+data/
+results/
+*.log
+.DS_Store
+.scratch/
+.resend-key
+*.key

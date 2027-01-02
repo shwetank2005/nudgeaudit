@@ -1,0 +1,13 @@
+{
+  "number": "NA/26-27/0001",
+  "date": "2026-12-22",
+  "buyer": {
+    "name": "Example Store Pvt Ltd",
+    "address": ["12, 3rd Floor, MG Road", "Bengaluru, Karnataka 560001"],
+    "state": "Karnataka",
+    "stateCode": "29",
+    "gstin": "29ABCDE1234F1Z5"
+  },
+  "lines": [{ "description": "NudgeAudit Self-audit: dark-pattern audit of examplestore.in, desktop and mobile, with evidence report, self-audit statement and badge (12 months)", "qty": 1, "rate": 4999 }],
+  "paymentRef": "pay_SAMPLE123"
+}

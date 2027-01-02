@@ -1,0 +1,22 @@
+# systemd unit for the scanner API (free scans, accounts, audits). Installed by setup.sh.
+[Unit]
+Description=NudgeAudit scanner API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=nudgeaudit
+WorkingDirectory=/opt/nudgeaudit/packages/scanner
+EnvironmentFile=/etc/nudgeaudit/scanner.env
+Environment=PLAYWRIGHT_BROWSERS_PATH=/opt/nudgeaudit/.browsers
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning dist/cli.js serve
+Restart=always
+RestartSec=5
+# Chromium needs room; cap so a runaway page can't take the box down.
+MemoryMax=3G
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/nudgeaudit
+
+[Install]
+WantedBy=multi-user.target
