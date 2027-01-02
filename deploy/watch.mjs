@@ -59,6 +59,8 @@ const BOT = /bot|crawl|spider|slurp|preview|scanner|monitor|curl|wget|python|go-
 function visits(day) {
   const own = (process.env.WATCH_OWN_IPS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   const people = new Set();
+  const loadedAssets = new Set();
+  const seen = [];
   const bots = new Set();
   const pages = {};
   let fromEmail = 0;
@@ -78,12 +80,21 @@ function visits(day) {
     const ip = r.client_ip ?? r.remote_ip ?? "";
     const ua = (r.headers?.["User-Agent"] ?? [""])[0];
     const uri = r.uri ?? "";
+    if (uri.startsWith("/_next/static") && !BOT.test(ua)) loadedAssets.add(ip + ua);
     if (own.includes(ip) || uri.startsWith("/_next") || uri.startsWith("/api/") || /\.(png|jpe?g|svg|ico|css|js|txt|xml|webp|woff2?)(\?|$)/.test(uri)) continue;
     if (BOT.test(ua)) {
       bots.add(ip + ua);
       continue;
     }
-    people.add(ip + ua);
+    seen.push([ip + ua, uri]);
+  }
+  // A real browser also loads the page's style and script files; silent checkers and probes don't.
+  for (const [who, uri] of seen) {
+    if (!loadedAssets.has(who)) {
+      bots.add(who);
+      continue;
+    }
+    people.add(who);
     const path = uri.split("?")[0];
     pages[path] = (pages[path] ?? 0) + 1;
     if (/[?&]from=email/.test(uri)) fromEmail++;
@@ -105,7 +116,7 @@ async function digest() {
     lines.push("Visitors: not counted. Visit counting had not started on this day.");
   } else {
     if (v.first > start) partial = `from ${istTime(v.first)}`;
-    lines.push(`Visitors${partial ? ` (counting started at ${istTime(v.first)} India time, so only part of the day)` : ""}: ${v.people} likely people, ${v.bots} bots or link checkers. From email links: ${v.fromEmail}. Pages: ${v.top || "none"}`);
+    lines.push(`Visitors${partial ? ` (counting started at ${istTime(v.first)} India time, so only part of the day)` : ""}: ${v.people} likely people, ${v.bots} bots, probes or link checkers. From email links: ${v.fromEmail}. Pages: ${v.top || "none"}`);
   }
   const db = new DatabaseSync(join(DATA, "nudgeaudit.db"), { readOnly: true });
   const q = (sql, ...a) => {
